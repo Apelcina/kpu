@@ -1,0 +1,35 @@
+cmake_minimum_required(VERSION 3.20)
+project(kpu VERSION 0.1.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE RelWithDebInfo CACHE STRING "Build type" FORCE)
+endif()
+
+find_package(Python3 3.9 REQUIRED COMPONENTS Interpreter)
+
+# ---- everything generated from the ISA spec ----
+set(KPU_SPEC ${CMAKE_SOURCE_DIR}/spec/kpu32.yaml)
+set(KPU_GEN_DIR ${CMAKE_BINARY_DIR}/gen)
+set(KPU_GEN_OUTPUTS
+  ${KPU_GEN_DIR}/kpu_isa_gen.h
+  ${KPU_GEN_DIR}/kpu_exec_gen.inc
+  ${KPU_GEN_DIR}/isa-reference.md)
+add_custom_command(
+  OUTPUT ${KPU_GEN_OUTPUTS}
+  COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/kpu_gen.py
+          --spec ${KPU_SPEC} --out-dir ${KPU_GEN_DIR}
+  DEPENDS ${KPU_SPEC} ${CMAKE_SOURCE_DIR}/tools/kpu_gen.py ${CMAKE_SOURCE_DIR}/tools/kpuisa.py
+  COMMENT "Generating ISA sources from spec/kpu32.yaml"
+  VERBATIM)
+add_custom_target(kpu_gen DEPENDS ${KPU_GEN_OUTPUTS})
+
+add_subdirectory(sim)
+
+include(CTest)
+if(BUILD_TESTING)
+  add_subdirectory(tests)
+endif()

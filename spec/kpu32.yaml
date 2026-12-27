@@ -1,0 +1,172 @@
+# KPU32 base ISA: the single source of truth.
+#
+# tools/kpuisa.py loads and validates this file. tools/kpu_gen.py generates the
+# simulator decoder/executor/disassembler and the reference docs from it, and
+# tools/kpu_as.py / tools/kpu_dis.py are driven by it at runtime.
+#
+# Field ranges are [hi, lo], inclusive, bit 0 = LSB.
+# Semantics are one C++ statement using the helper API in sim/src/cpu.cpp:
+#   R(n) read GPR, W(n, v) write GPR (writes to r0 are dropped)
+#   rd ra rb   register numbers; imm  decoded immediate (int32_t, already
+#              sign/zero-extended and scaled); pc  this instruction's address;
+#   npc        next PC (defaults to pc + 4)
+#   load8/16/32(addr), store8/16/32(addr, v), ecall(), ebreak()
+#   u32 / s32 / u64 / s64 type aliases; div_s/div_u/rem_s/rem_u helpers
+
+isa:
+  name: KPU32
+  version: 0.1.0
+  xlen: 32
+  endian: little
+  insn_bits: 32
+
+registers:
+  count: 32
+  prefix: r
+  names:   # ABI names, used by the disassembler; rN is always accepted too
+    0: zero
+    1: a0
+    2: a1
+    3: a2
+    4: a3
+    5: a4
+    6: a5
+    7: a6
+    8: a7
+    9: t0
+    10: t1
+    11: t2
+    12: t3
+    13: t4
+    14: t5
+    15: t6
+    16: t7
+    17: t8
+    18: t9
+    19: s0
+    20: s1
+    21: s2
+    22: s3
+    23: s4
+    24: s5
+    25: s6
+    26: s7
+    27: s8
+    28: s9
+    29: gp
+    30: sp
+    31: lr
+  aliases:  # extra accepted spellings
+    fp: 19
+
+formats:
+  R:
+    desc: register-register
+    fields: {op: [31, 26], rd: [25, 21], ra: [20, 16], rb: [15, 11], func: [10, 0]}
+  I:
+    desc: register-immediate, loads, jalr
+    fields: {op: [31, 26], rd: [25, 21], ra: [20, 16], imm16: [15, 0]}
+  S:
+    desc: stores (rb = data, ra = base)
+    fields: {op: [31, 26], rb: [25, 21], ra: [20, 16], imm16: [15, 0]}
+  B:
+    desc: conditional branches
+    fields: {op: [31, 26], ra: [25, 21], rb: [20, 16], imm16: [15, 0]}
+  J:
+    desc: long jumps
+    fields: {op: [31, 26], imm26: [25, 0]}
+
+# Immediate operand kinds. `bits` narrower than the field means the upper
+# field bits are reserved and must be zero (they become part of the decode
+# mask). `pcrel` operands are written as absolute target addresses in
+# assembly and encoded as (target - pc) / scale.
+immediates:
+  simm16:  {field: imm16, signed: true}
+  uimm16:  {field: imm16, signed: false}
+  uimm5:   {field: imm16, signed: false, bits: 5}
+  pcrel16: {field: imm16, signed: true, scale: 4, pcrel: true}
+  pcrel26: {field: imm26, signed: true, scale: 4, pcrel: true}
+
+# Major opcodes 0x38-0x3E are reserved for the vector/matrix extension.
+reserved_opcodes: [0x00, 0x38, 0x39, 0x3A, 0x3B, 0x3C, 0x3D, 0x3E, 0x3F]
+
+instructions:
+  # ---- register-register ALU: op 0x01, selected by func ----
+  - {name: add,   format: R, enc: {op: 0x01, func: 0x000}, syntax: "{rd}, {ra}, {rb}", sem: "W(rd, R(ra) + R(rb));", desc: Add}
+  - {name: sub,   format: R, enc: {op: 0x01, func: 0x001}, syntax: "{rd}, {ra}, {rb}", sem: "W(rd, R(ra) - R(rb));", desc: Subtract}
+  - {name: and,   format: R, enc: {op: 0x01, func: 0x002}, syntax: "{rd}, {ra}, {rb}", sem: "W(rd, R(ra) & R(rb));", desc: Bitwise AND}
+  - {name: or,    format: R, enc: {op: 0x01, func: 0x003}, syntax: "{rd}, {ra}, {rb}", sem: "W(rd, R(ra) | R(rb));", desc: Bitwise OR}
+  - {name: xor,   format: R, enc: {op: 0x01, func: 0x004}, syntax: "{rd}, {ra}, {rb}", sem: "W(rd, R(ra) ^ R(rb));", desc: Bitwise XOR}
+  - {name: sll,   format: R, enc: {op: 0x01, func: 0x005}, syntax: "{rd}, {ra}, {rb}", sem: "W(rd, R(ra) << (R(rb) & 31));", desc: Shift left logical (amount mod 32)}
+  - {name: srl,   format: R, enc: {op: 0x01, func: 0x006}, syntax: "{rd}, {ra}, {rb}", sem: "W(rd, R(ra) >> (R(rb) & 31));", desc: Shift right logical (amount mod 32)}
+  - {name: sra,   format: R, enc: {op: 0x01, func: 0x007}, syntax: "{rd}, {ra}, {rb}", sem: "W(rd, u32(s32(R(ra)) >> (R(rb) & 31)));", desc: Shift right arithmetic (amount mod 32)}
+  - {name: slt,   format: R, enc: {op: 0x01, func: 0x008}, syntax: "{rd}, {ra}, {rb}", sem: "W(rd, s32(R(ra)) < s32(R(rb)) ? 1u : 0u);", desc: Set if less than (signed)}
+  - {name: sltu,  format: R, enc: {op: 0x01, func: 0x009}, syntax: "{rd}, {ra}, {rb}", sem: "W(rd, R(ra) < R(rb) ? 1u : 0u);", desc: Set if less than (unsigned)}
+  - {name: mul,   format: R, enc: {op: 0x01, func: 0x010}, syntax: "{rd}, {ra}, {rb}", sem: "W(rd, R(ra) * R(rb));", desc: "Multiply, low 32 bits"}
+  - {name: mulh,  format: R, enc: {op: 0x01, func: 0x011}, syntax: "{rd}, {ra}, {rb}", sem: "W(rd, u32(u64(s64(s32(R(ra))) * s64(s32(R(rb)))) >> 32));", desc: "Multiply signed, high 32 bits"}
+  - {name: mulhu, format: R, enc: {op: 0x01, func: 0x012}, syntax: "{rd}, {ra}, {rb}", sem: "W(rd, u32((u64(R(ra)) * u64(R(rb))) >> 32));", desc: "Multiply unsigned, high 32 bits"}
+  - {name: div,   format: R, enc: {op: 0x01, func: 0x014}, syntax: "{rd}, {ra}, {rb}", sem: "W(rd, div_s(R(ra), R(rb)));", desc: "Divide signed (x/0 = -1, INT_MIN/-1 = INT_MIN)"}
+  - {name: divu,  format: R, enc: {op: 0x01, func: 0x015}, syntax: "{rd}, {ra}, {rb}", sem: "W(rd, div_u(R(ra), R(rb)));", desc: "Divide unsigned (x/0 = 0xFFFFFFFF)"}
+  - {name: rem,   format: R, enc: {op: 0x01, func: 0x016}, syntax: "{rd}, {ra}, {rb}", sem: "W(rd, rem_s(R(ra), R(rb)));", desc: "Remainder signed (x%0 = x, INT_MIN%-1 = 0)"}
+  - {name: remu,  format: R, enc: {op: 0x01, func: 0x017}, syntax: "{rd}, {ra}, {rb}", sem: "W(rd, rem_u(R(ra), R(rb)));", desc: "Remainder unsigned (x%0 = x)"}
+
+  # ---- system: op 0x03 ----
+  - {name: ecall,  format: R, enc: {op: 0x03, rd: 0, ra: 0, rb: 0, func: 0x000}, syntax: "", sem: "ecall();", desc: Environment call (service number in a7)}
+  - {name: ebreak, format: R, enc: {op: 0x03, rd: 0, ra: 0, rb: 0, func: 0x001}, syntax: "", sem: "ebreak();", desc: Breakpoint (stops the simulator)}
+
+  # ---- register-immediate ALU ----
+  - {name: addi,  format: I, enc: {op: 0x08}, imm: simm16, syntax: "{rd}, {ra}, {imm}", sem: "W(rd, R(ra) + u32(imm));", desc: Add sign-extended immediate}
+  - {name: slti,  format: I, enc: {op: 0x09}, imm: simm16, syntax: "{rd}, {ra}, {imm}", sem: "W(rd, s32(R(ra)) < imm ? 1u : 0u);", desc: Set if less than immediate (signed)}
+  - {name: sltiu, format: I, enc: {op: 0x0A}, imm: simm16, syntax: "{rd}, {ra}, {imm}", sem: "W(rd, R(ra) < u32(imm) ? 1u : 0u);", desc: Set if less than sign-extended immediate (unsigned compare)}
+  - {name: andi,  format: I, enc: {op: 0x0B}, imm: uimm16, syntax: "{rd}, {ra}, {imm}", sem: "W(rd, R(ra) & u32(imm));", desc: AND zero-extended immediate}
+  - {name: ori,   format: I, enc: {op: 0x0C}, imm: uimm16, syntax: "{rd}, {ra}, {imm}", sem: "W(rd, R(ra) | u32(imm));", desc: OR zero-extended immediate}
+  - {name: xori,  format: I, enc: {op: 0x0D}, imm: uimm16, syntax: "{rd}, {ra}, {imm}", sem: "W(rd, R(ra) ^ u32(imm));", desc: XOR zero-extended immediate}
+  - {name: slli,  format: I, enc: {op: 0x0E}, imm: uimm5,  syntax: "{rd}, {ra}, {imm}", sem: "W(rd, R(ra) << imm);", desc: Shift left logical by immediate}
+  - {name: srli,  format: I, enc: {op: 0x0F}, imm: uimm5,  syntax: "{rd}, {ra}, {imm}", sem: "W(rd, R(ra) >> imm);", desc: Shift right logical by immediate}
+  - {name: srai,  format: I, enc: {op: 0x10}, imm: uimm5,  syntax: "{rd}, {ra}, {imm}", sem: "W(rd, u32(s32(R(ra)) >> imm));", desc: Shift right arithmetic by immediate}
+  - {name: lui,   format: I, enc: {op: 0x11, ra: 0}, imm: uimm16, syntax: "{rd}, {imm}", sem: "W(rd, u32(imm) << 16);", desc: Load upper immediate (rd = imm << 16)}
+
+  # ---- loads (I format: rd <- mem[ra + simm16]) ----
+  - {name: lb,  format: I, enc: {op: 0x18}, imm: simm16, syntax: "{rd}, {imm}({ra})", sem: "W(rd, u32(s32(int8_t(load8(R(ra) + u32(imm))))));", desc: "Load byte, sign-extend"}
+  - {name: lh,  format: I, enc: {op: 0x19}, imm: simm16, syntax: "{rd}, {imm}({ra})", sem: "W(rd, u32(s32(int16_t(load16(R(ra) + u32(imm))))));", desc: "Load halfword, sign-extend"}
+  - {name: lw,  format: I, enc: {op: 0x1A}, imm: simm16, syntax: "{rd}, {imm}({ra})", sem: "W(rd, load32(R(ra) + u32(imm)));", desc: Load word}
+  - {name: lbu, format: I, enc: {op: 0x1C}, imm: simm16, syntax: "{rd}, {imm}({ra})", sem: "W(rd, u32(load8(R(ra) + u32(imm))));", desc: "Load byte, zero-extend"}
+  - {name: lhu, format: I, enc: {op: 0x1D}, imm: simm16, syntax: "{rd}, {imm}({ra})", sem: "W(rd, u32(load16(R(ra) + u32(imm))));", desc: "Load halfword, zero-extend"}
+
+  # ---- stores (S format: mem[ra + simm16] <- rb) ----
+  - {name: sb, format: S, enc: {op: 0x20}, imm: simm16, syntax: "{rb}, {imm}({ra})", sem: "store8(R(ra) + u32(imm), uint8_t(R(rb)));", desc: Store byte}
+  - {name: sh, format: S, enc: {op: 0x21}, imm: simm16, syntax: "{rb}, {imm}({ra})", sem: "store16(R(ra) + u32(imm), uint16_t(R(rb)));", desc: Store halfword}
+  - {name: sw, format: S, enc: {op: 0x22}, imm: simm16, syntax: "{rb}, {imm}({ra})", sem: "store32(R(ra) + u32(imm), R(rb));", desc: Store word}
+
+  # ---- conditional branches (B format, target = pc + simm16*4) ----
+  - {name: beq,  format: B, enc: {op: 0x28}, imm: pcrel16, syntax: "{ra}, {rb}, {imm}", sem: "if (R(ra) == R(rb)) npc = pc + u32(imm);", desc: Branch if equal}
+  - {name: bne,  format: B, enc: {op: 0x29}, imm: pcrel16, syntax: "{ra}, {rb}, {imm}", sem: "if (R(ra) != R(rb)) npc = pc + u32(imm);", desc: Branch if not equal}
+  - {name: blt,  format: B, enc: {op: 0x2A}, imm: pcrel16, syntax: "{ra}, {rb}, {imm}", sem: "if (s32(R(ra)) < s32(R(rb))) npc = pc + u32(imm);", desc: Branch if less than (signed)}
+  - {name: bge,  format: B, enc: {op: 0x2B}, imm: pcrel16, syntax: "{ra}, {rb}, {imm}", sem: "if (s32(R(ra)) >= s32(R(rb))) npc = pc + u32(imm);", desc: Branch if greater or equal (signed)}
+  - {name: bltu, format: B, enc: {op: 0x2C}, imm: pcrel16, syntax: "{ra}, {rb}, {imm}", sem: "if (R(ra) < R(rb)) npc = pc + u32(imm);", desc: Branch if less than (unsigned)}
+  - {name: bgeu, format: B, enc: {op: 0x2D}, imm: pcrel16, syntax: "{ra}, {rb}, {imm}", sem: "if (R(ra) >= R(rb)) npc = pc + u32(imm);", desc: Branch if greater or equal (unsigned)}
+
+  # ---- jumps ----
+  - {name: jal,  format: J, enc: {op: 0x30}, imm: pcrel26, syntax: "{imm}", sem: "W(31, pc + 4); npc = pc + u32(imm);", desc: Jump and link (lr = pc + 4)}
+  - {name: j,    format: J, enc: {op: 0x31}, imm: pcrel26, syntax: "{imm}", sem: "npc = pc + u32(imm);", desc: Jump}
+  - {name: jalr, format: I, enc: {op: 0x32}, imm: simm16, syntax: "{rd}, {imm}({ra})", sem: "{ u32 t = R(ra) + u32(imm); W(rd, pc + 4); npc = t; }", desc: Jump to ra + imm and link into rd (misaligned target traps at fetch)}
+
+# Pseudo-instructions expand textually into real instructions.
+# Placeholders named rd/ra/rb match registers; anything else matches an
+# expression. `li` is special-cased in the assembler: one addi when the value
+# fits simm16 and is known in pass 1, otherwise lui + ori.
+pseudos:
+  - {name: nop,  syntax: "",                expand: ["or zero, zero, zero"]}
+  - {name: mv,   syntax: "{rd}, {ra}",      expand: ["or {rd}, {ra}, zero"]}
+  - {name: not,  syntax: "{rd}, {ra}",      expand: ["sub {rd}, zero, {ra}", "addi {rd}, {rd}, -1"]}
+  - {name: neg,  syntax: "{rd}, {ra}",      expand: ["sub {rd}, zero, {ra}"]}
+  - {name: la,   syntax: "{rd}, {sym}",     expand: ["lui {rd}, %hi({sym})", "ori {rd}, {rd}, %lo({sym})"]}
+  - {name: call, syntax: "{sym}",           expand: ["jal {sym}"]}
+  - {name: ret,  syntax: "",                expand: ["jalr zero, 0(lr)"]}
+  - {name: jr,   syntax: "{ra}",            expand: ["jalr zero, 0({ra})"]}
+  - {name: beqz, syntax: "{ra}, {sym}",     expand: ["beq {ra}, zero, {sym}"]}
+  - {name: bnez, syntax: "{ra}, {sym}",     expand: ["bne {ra}, zero, {sym}"]}
+  - {name: bgt,  syntax: "{ra}, {rb}, {sym}", expand: ["blt {rb}, {ra}, {sym}"]}
+  - {name: ble,  syntax: "{ra}, {rb}, {sym}", expand: ["bge {rb}, {ra}, {sym}"]}
+  - {name: bgtu, syntax: "{ra}, {rb}, {sym}", expand: ["bltu {rb}, {ra}, {sym}"]}
+  - {name: bleu, syntax: "{ra}, {rb}, {sym}", expand: ["bgeu {rb}, {ra}, {sym}"]}

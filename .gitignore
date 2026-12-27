@@ -1,0 +1,7 @@
+/build*/
+*.bin
+__pycache__/
+*.pyc
+.vscode/
+.idea/
+compile_commands.json
