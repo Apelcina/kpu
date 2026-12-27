@@ -27,6 +27,14 @@ add_custom_command(
   VERBATIM)
 add_custom_target(kpu_gen DEPENDS ${KPU_GEN_OUTPUTS})
 
+# Refresh the committed copy of the ISA reference after editing the spec.
+add_custom_target(docs
+  COMMAND ${CMAKE_COMMAND} -E copy ${KPU_GEN_DIR}/isa-reference.md
+          ${CMAKE_SOURCE_DIR}/docs/isa-reference.md
+  DEPENDS kpu_gen
+  COMMENT "Updating docs/isa-reference.md"
+  VERBATIM)
+
 add_subdirectory(sim)
 
 include(CTest)

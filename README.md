@@ -15,7 +15,7 @@ semantics snippet per instruction. From that file:
 | C++ decoder (mask/match tables), executor and disassembler | `build/gen/kpu_isa_gen.h`, `build/gen/kpu_exec_gen.inc` |
 | Assembler and disassembler (Python, driven by the spec at runtime) | `tools/kpu_as.py`, `tools/kpu_dis.py` |
 | Encode/decode/disassemble round-trip tests for every instruction | `tests/test_roundtrip.py` |
-| ISA reference manual | `build/gen/isa-reference.md` |
+| ISA reference manual | [`docs/isa-reference.md`](docs/isa-reference.md) |
 | LLVM TableGen `.td` files | Phase 3 |
 
 The generator also checks the spec itself: fields must not overlap, every
@@ -42,6 +42,9 @@ python3 tools/kpu_as.py tests/asm/hello.s -o hello.bin
 python3 tools/kpu_dis.py hello.bin      # disassemble
 ```
 
+After editing the spec, run `cmake --build build --target docs` to refresh the
+ISA reference. A test fails if it is out of date.
+
 ## The KPU32 base ISA at a glance
 
 - 32 general-purpose 32-bit registers. `r0` always reads as zero.
@@ -53,7 +56,8 @@ python3 tools/kpu_dis.py hello.bin      # disassemble
   constant, so `%hi`/`%lo` need no carry fix-up.
 - Natural alignment is required for loads, stores and the PC.
 
-Full details are in the generated reference and in
+Full details are in the generated
+[ISA reference](docs/isa-reference.md) and in
 [docs/notes/0001-base-isa.md](docs/notes/0001-base-isa.md).
 
 ## Layout
@@ -65,3 +69,7 @@ sim/        functional simulator (C++20)
 tests/      assembly test programs and generated round-trip tests
 docs/notes/ short design notes, one per significant change
 ```
+
+## License
+
+[Apache-2.0](LICENSE)

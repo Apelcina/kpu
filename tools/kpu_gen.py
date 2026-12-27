@@ -126,7 +126,13 @@ def gen_exec(spec: kpuisa.Spec, spec_name: str) -> str:
 
 def bit_layout(fmt: kpuisa.Format) -> str:
     fields = sorted(fmt.fields.values(), key=lambda f: -f.hi)
-    return " | ".join(f"{f.name}[{f.hi}:{f.lo}]" for f in fields)
+    return " ".join(f"{f.name}[{f.hi}:{f.lo}]" for f in fields)
+
+
+def show_operands(syntax: str) -> str:
+    """Spec syntax as a reader would type it: '{rd}, {ra}' -> `rd, ra`."""
+    plain = kpuisa.PLACEHOLDER_RE.sub(r"\1", syntax)
+    return f"`{plain}`" if plain else "none"
 
 
 def gen_docs(spec: kpuisa.Spec, spec_name: str) -> str:
@@ -135,15 +141,19 @@ def gen_docs(spec: kpuisa.Spec, spec_name: str) -> str:
           f"# {spec.name} ISA reference (v{spec.version})\n\n",
           f"{len(spec.instructions)} instructions, {len(spec.pseudos)} pseudo-instructions, "
           f"{len(spec.formats)} formats. Instructions are {spec.insn_bits} bits, little-endian.\n\n",
-          "## Registers\n\n| Number | ABI name |\n|---|---|\n"]
-    md += [f"| r{i} | {spec.reg_names[i]} |\n" for i in range(spec.reg_count)]
+          "## Registers\n\nABI names in parentheses. `r0` always reads as zero.\n\n"
+          "| | | | |\n|---|---|---|---|\n"]
+    for row in range(0, spec.reg_count, 4):
+        cells = [f"r{i} ({spec.reg_names[i]})" for i in range(row, min(row + 4, spec.reg_count))]
+        md.append(f"| {' | '.join(cells)} |\n")
 
     md.append("\n## Formats\n\n| Format | Layout (MSB to LSB) | Use |\n|---|---|---|\n")
     md += [f"| {f.name} | `{bit_layout(f)}` | {f.desc} |\n" for f in spec.formats.values()]
 
     md.append("\n## Immediate kinds\n\n| Kind | Field | Signed | Bits | Scale | PC-relative |\n|---|---|---|---|---|---|\n")
+    widths = {f.name: f.width for fmt in spec.formats.values() for f in fmt.fields.values()}
     for k in spec.immediates.values():
-        md.append(f"| {k.name} | {k.field} | {'yes' if k.signed else 'no'} | {k.bits or 'field'} | "
+        md.append(f"| {k.name} | {k.field} | {'yes' if k.signed else 'no'} | {k.bits or widths[k.field]} | "
                   f"{k.scale} | {'yes' if k.pcrel else 'no'} |\n")
 
     md.append("\n## Major opcode map\n\n| Opcode | Use |\n|---|---|\n")
@@ -156,17 +166,23 @@ def gen_docs(spec: kpuisa.Spec, spec_name: str) -> str:
         elif opv in spec.reserved_opcodes:
             md.append(f"| 0x{opv:02x} | *reserved* |\n")
 
-    md.append("\n## Instructions\n\n| Mnemonic | Operands | Format | Mask | Match | Description | Semantics |\n"
+    md.append("\n## Instructions\n\n"
+              "A word `w` is this instruction when `(w & mask) == match`. In the semantics, `R(n)` reads a\n"
+              "register, `W(n, v)` writes one, `imm` is the decoded immediate, `pc` is this instruction's\n"
+              "address and `npc` is the next one (`pc + 4` unless assigned). Branch and jump immediates are\n"
+              "written as target addresses in assembly.\n")
+    md.append("\n| Mnemonic | Operands | Format | Mask | Match | Description | Semantics |\n"
               "|---|---|---|---|---|---|---|\n")
     for i in spec.instructions:
         sem = i.sem.replace("|", "\\|")
-        md.append(f"| `{i.name}` | `{i.syntax}` | {i.format.name} | `0x{i.mask:08x}` | `0x{i.match:08x}` | "
+        md.append(f"| `{i.name}` | {show_operands(i.syntax)} | {i.format.name} | `0x{i.mask:08x}` | `0x{i.match:08x}` | "
                   f"{i.desc} | `{sem}` |\n")
 
     md.append("\n## Pseudo-instructions\n\n| Pseudo | Operands | Expands to |\n|---|---|---|\n")
-    md.append("| `li` | `{rd}, {imm32}` | `addi {rd}, zero, imm` if it fits simm16, else `lui` + `ori` |\n")
+    md.append("| `li` | `rd, imm32` | one `addi` or `ori` if the value fits 16 bits, else `lui` + `ori` |\n")
     for p in spec.pseudos:
-        md.append(f"| `{p.name}` | `{p.syntax}` | {'; '.join(f'`{e}`' for e in p.expand)} |\n")
+        expansion = "; ".join(show_operands(e) for e in p.expand)
+        md.append(f"| `{p.name}` | {show_operands(p.syntax)} | {expansion} |\n")
     return "".join(md)
 
 

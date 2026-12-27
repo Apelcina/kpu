@@ -42,7 +42,7 @@ Everything here is designed from scratch for this project.
    pseudo-instructions.
 6. [x] Tests: generated encode/decode/disassemble round trip for every
    instruction; self-checking ALU edge-case program; hello and fib programs.
-7. [ ] Generated ISA reference (`docs/isa-reference.md`), checked in CI so it
+7. [x] Generated ISA reference (`docs/isa-reference.md`), checked in CI so it
    stays current.
 8. [ ] Demo programs: string functions, sorting, a small recursive program
    (calling convention).

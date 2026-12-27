@@ -11,7 +11,7 @@ jobs:
       matrix:
         compiler: [g++, clang++]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install dependencies
         run: sudo apt-get update && sudo apt-get install -y ninja-build python3-yaml
       - name: Configure
@@ -20,9 +20,3 @@ jobs:
         run: cmake --build build
       - name: Test
         run: ctest --test-dir build --output-on-failure
-      - name: Upload generated ISA reference
-        if: matrix.compiler == 'g++'
-        uses: actions/upload-artifact@v4
-        with:
-          name: isa-reference
-          path: build/gen/isa-reference.md

@@ -20,3 +20,9 @@ add_test(NAME sim_disasm_matches_python
 # Assembler error cases and spec validation.
 add_test(NAME tools
   COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_tools.py)
+
+# The committed ISA reference must match the spec. If this fails, run
+# `cmake --build build --target docs` and commit the result.
+add_test(NAME docs_up_to_date
+  COMMAND ${CMAKE_COMMAND} -E compare_files --ignore-eol
+          ${KPU_GEN_DIR}/isa-reference.md ${CMAKE_SOURCE_DIR}/docs/isa-reference.md)
