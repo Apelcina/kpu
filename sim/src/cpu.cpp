@@ -8,18 +8,11 @@
 
 namespace kpu {
 
-namespace {
-// ABI register numbers used by the ecall interface.
-constexpr unsigned kA0 = 1;
-constexpr unsigned kA7 = 8;
-constexpr unsigned kSp = 30;
-}  // namespace
-
 Cpu::Cpu(Memory& mem, std::ostream& console) : mem_(mem), console_(console) {}
 
 void Cpu::reset(u32 pc, u32 sp) {
   x_.fill(0);
-  x_[kSp] = sp;
+  x_[reg::sp] = sp;
   pc_ = pc;
   state_ = State::Running;
   exit_code_ = 0;
@@ -46,8 +39,7 @@ void Cpu::execute(const Decoded& d) {
   switch (d.op) {
 #include "kpu_exec_gen.inc"
     case Op::ILLEGAL:
-    case Op::COUNT:
-      {
+    case Op::COUNT: {
       char buf[24];
       std::snprintf(buf, sizeof buf, "word 0x%08x", d.raw);
       throw Trap(TrapKind::IllegalInstruction, pc, buf);
@@ -57,8 +49,8 @@ void Cpu::execute(const Decoded& d) {
 }
 
 void Cpu::ecall() {
-  const u32 service = R(kA7);
-  const u32 arg = R(kA0);
+  const u32 service = R(reg::a7);
+  const u32 arg = R(reg::a0);
   switch (service) {
     case 0:  // exit(a0)
       exit_code_ = static_cast<int>(arg & 0xFF);

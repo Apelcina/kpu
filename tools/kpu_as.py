@@ -14,8 +14,9 @@ Syntax:
   # comment, // comment
 Expressions: integers (dec, 0x, 0b, 'c'), symbols, + - * / << >> & | ^ ~ ( ),
   %hi(x) = bits 31:16 of x, %lo(x) = bits 15:0 of x.
-Directives: .word .half .byte .ascii .asciz/.string .space .balign .p2align
-  .equ/.set; .text .data .section .globl .global are accepted and ignored.
+Directives: .word .half .byte .ascii .asciz/.string .space n[, fill] .balign
+  .p2align
+  .equ/.set (each name once); .text .globl .global are accepted and ignored.
 """
 
 from __future__ import annotations
@@ -29,9 +30,18 @@ from pathlib import Path
 
 import kpuisa
 
+SYMBOL_RE = re.compile(r"[A-Za-z_.$][\w.$]*")
 LABEL_RE = re.compile(r"^\s*([A-Za-z_.$][\w.$]*)\s*:(?!:)")
 REG_PLACEHOLDERS = ("rd", "ra", "rb")
-IGNORED_DIRECTIVES = {".text", ".data", ".section", ".globl", ".global", ".type", ".size", ".file"}
+# Harmless in a single-file flat image. Section directives other than .text are
+# rejected, because ignoring them would put data somewhere unexpected.
+IGNORED_DIRECTIVES = {".text", ".globl", ".global"}
+# directive -> (min, max) argument count; None = no limit
+DIRECTIVE_ARGS = {
+    ".equ": (2, 2), ".set": (2, 2), ".word": (1, None), ".half": (1, None), ".byte": (1, None),
+    ".ascii": (1, None), ".asciz": (1, None), ".string": (1, None),
+    ".space": (1, 2), ".balign": (1, 1), ".p2align": (1, 1),
+}
 
 
 class AsmError(Exception):
@@ -319,6 +329,15 @@ class Assembler:
             return out
         raise AsmError(f"unknown instruction {mnem!r}")
 
+    def define(self, symbols: dict[str, int], name: str, value: int) -> None:
+        if not SYMBOL_RE.fullmatch(name):
+            raise AsmError(f"bad symbol name {name!r}")
+        if name in self.spec.reg_lookup:
+            raise AsmError(f"symbol {name!r} is a register name")
+        if name in symbols:
+            raise AsmError(f"symbol {name!r} redefined")
+        symbols[name] = value
+
     # ---- whole file ----
     def assemble(self, text: str) -> tuple[bytes, dict[str, int], list[Stmt]]:
         symbols: dict[str, int] = {}
@@ -329,10 +348,7 @@ class Assembler:
             try:
                 line = strip_comment(raw)
                 while (m := LABEL_RE.match(line)):
-                    name = m.group(1)
-                    if name in symbols:
-                        raise AsmError(f"symbol {name!r} redefined")
-                    symbols[name] = pc
+                    self.define(symbols, m.group(1), pc)
                     line = line[m.end():].strip()
                 if not line:
                     continue
@@ -342,10 +358,13 @@ class Assembler:
                     args = split_args(rest)
                     if word in IGNORED_DIRECTIVES:
                         continue
+                    if word not in DIRECTIVE_ARGS:
+                        raise AsmError(f"unknown or unsupported directive {word}")
+                    lo, hi = DIRECTIVE_ARGS[word]
+                    if len(args) < lo or (hi is not None and len(args) > hi):
+                        raise AsmError(f"wrong number of arguments for {word}")
                     if word in (".equ", ".set"):
-                        if len(args) != 2:
-                            raise AsmError(f"{word} expects: name, value")
-                        symbols[args[0]] = evaluate(args[1], symbols)
+                        self.define(symbols, args[0], evaluate(args[1], symbols))
                         continue
                     st = Stmt(lineno, raw, "data", directive=word, args=args)
                     if word == ".word":
@@ -360,15 +379,17 @@ class Assembler:
                     elif word == ".space":
                         st.kind = "space"
                         st.size = evaluate(args[0], symbols)
+                        if st.size < 0:
+                            raise AsmError(".space size is negative")
                     elif word in (".balign", ".p2align"):
                         st.kind = "align"
                         n = evaluate(args[0], symbols)
+                        if not 0 <= n <= 1 << 16 or (word == ".p2align" and n > 16):
+                            raise AsmError("alignment out of range")
                         align = n if word == ".balign" else 1 << n
                         if align <= 0 or align & (align - 1):
                             raise AsmError("alignment must be a power of two")
                         st.size = (-pc) % align
-                    else:
-                        raise AsmError(f"unknown directive {word}")
                     if word in (".word", ".half") and pc % (4 if word == ".word" else 2):
                         raise AsmError(f"{word} at misaligned address 0x{pc:x}")
                 else:
@@ -405,7 +426,12 @@ class Assembler:
                                 raise AsmError(f"value {v} does not fit in {st.directive}")
                             out[a:a + n] = (v & ((1 << (8 * n)) - 1)).to_bytes(n, "little")
                             a += n
-                # 'space' and 'align' leave zeros
+                elif st.kind == "space" and len(st.args) == 2:
+                    fill = evaluate(st.args[1], symbols)
+                    if not 0 <= fill <= 0xFF:
+                        raise AsmError(f".space fill {fill} is not a byte")
+                    out[a:a + st.size] = bytes([fill]) * st.size
+                # otherwise 'space' and 'align' leave zeros
             except AsmError as e:
                 raise AsmError(f"line {st.lineno}: {e}") from None
         return bytes(out), symbols, stmts
@@ -414,7 +440,10 @@ class Assembler:
     def string(arg: str) -> bytes:
         if len(arg) < 2 or arg[0] != '"' or arg[-1] != '"':
             raise AsmError(f"expected a quoted string, got {arg!r}")
-        return ast.literal_eval(arg).encode("utf-8")
+        try:
+            return ast.literal_eval(arg).encode("utf-8")
+        except (SyntaxError, ValueError):
+            raise AsmError(f"bad string {arg}") from None
 
 
 def main() -> int:

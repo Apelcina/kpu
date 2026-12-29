@@ -8,6 +8,21 @@ the LLVM TableGen definitions are all generated from it, or driven by it.
 
 Everything here is designed from scratch for this project.
 
+## Target application
+
+A small camera device that reports how many people are facing it: **0, 1, or 2 or
+more**. One example use is a privacy alert when a second person faces a screen.
+
+- Version 1 detects head direction. Eye gaze needs far more pixels per face and
+  comes later, if at all.
+- One small int8 neural network runs over a low-resolution grayscale frame. It is
+  trained on a PC; KPU only runs it.
+- Images are processed on the device, and only the count leaves it.
+- Starting goal: 5 frames per second on a low-cost FPGA. The network size, clock and
+  goal are assumptions until the int8 kernel and the network have been measured.
+- The camera, serial port, timer and LEDs are memory-mapped devices. The simulator
+  models the same interface, so one program runs on both.
+
 ## Goals
 
 - Show compiler work (LLVM backend), simulator work (functional and then
@@ -26,8 +41,8 @@ Everything here is designed from scratch for this project.
 | 1 | ISA spec, generator, assembler, functional simulator | Hand-written assembly programs run on `kpu-sim`; encoding round-trip tests are generated from the spec | 4-6 weeks at 10-15 h/week |
 | 2 | Cycle-level simulator | 5-stage in-order pipeline with hazards and forwarding, I/D caches, TLB, branch predictor, performance counters, and a per-commit stats history in CI | 6-8 weeks |
 | 3 | LLVM backend | TableGen generated from the spec, MC layer (asm/disasm/ELF), codegen for C, compiling and running CoreMark- and Embench-style benchmarks | 10-12 weeks |
-| 4 | AI extension | Vector dot product, int8/bf16 MAC, a small matrix tile unit; intrinsics first, then compiler use; matmul and small NN kernels with measured speedups | 8-10 weeks |
-| 5 | RTL | SystemVerilog core verified against the simulator (lock-step trace compare) with Verilator; runs on a low-cost FPGA | open-ended |
+| 4 | AI extension | int8 dot product, then rescale-and-clamp, then wider vectors; a matrix unit only if measurements justify it. Intrinsics first, then compiler use; the camera network running with measured speedups | 8-10 weeks |
+| 5 | RTL | SystemVerilog core verified against the simulator (lock-step trace compare) with Verilator; runs the camera application on a low-cost FPGA | open-ended |
 | - | Optional | MLIR path that lowers a tiny model to the matrix instructions | - |
 
 ## Phase 1 breakdown
@@ -61,6 +76,34 @@ semantics line.
   TLB in Phase 2, kept minimal.
 - Compressed instructions or variable-length encoding.
 - A C++ assembler. The Python one is temporary; LLVM MC replaces it in Phase 3.
+
+## Engineering standards
+
+A green test run is evidence, not the goal.
+
+1. **Fix causes, not symptoms.** No special cases that exist only to make a test
+   pass, and no weakening a test to match the code.
+2. **Fail loudly.** Tools reject input they do not support, with a clear message.
+   They never ignore or guess.
+3. **State each fact once.** Encodings, register numbers and names come from the
+   spec. Nothing else repeats them.
+4. **Check against something independent.** Tools that share the spec also share
+   its mistakes, so tests include hand-worked encodings and expected results.
+5. **Test failures too.** Traps, bad input and limits get tests. Every
+   instruction must be executed by a test program, and CI enforces it.
+6. **Measure before adding hardware.** Each new instruction or unit needs a
+   recorded before-and-after result, or it is removed.
+7. **Write down shortcuts.** A temporary choice is listed below with the point at
+   which it must be replaced.
+
+### Known temporary choices
+
+| Choice | Why it is not final | Replace by |
+|---|---|---|
+| Instruction semantics are C++ text | Only the simulator can use them; LLVM patterns cannot be generated from text | Before the LLVM backend |
+| One register file, operands named `rd`/`ra`/`rb` | Vector registers need more | Before the AI extension |
+| `ecall` services for output and exit | Real hardware needs memory-mapped devices | Before the FPGA phase |
+| Flat binary, one source file, no sections | Compiled programs need ELF and a linker | LLVM backend |
 
 ## Conventions
 

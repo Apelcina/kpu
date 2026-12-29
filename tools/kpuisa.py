@@ -16,6 +16,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_SPEC = REPO_ROOT / "spec" / "kpu32.yaml"
 
 REG_FIELDS = ("rd", "ra", "rb")
+ASSEMBLER_BUILTINS = {"li"}  # size depends on the value, so tools/kpu_as.py expands it
 PLACEHOLDER_RE = re.compile(r"\{(\w+)\}")
 
 
@@ -78,6 +79,7 @@ class ImmKind:
 @dataclass
 class Instruction:
     name: str
+    cls: str
     format: Format
     enc: dict[str, int]
     syntax: str
@@ -126,9 +128,11 @@ class Spec:
     reg_count: int
     reg_names: dict[int, str]          # ABI names, for printing
     reg_lookup: dict[str, int]         # every accepted spelling -> number
+    reg_aliases: set[str]              # extra spellings beyond rN and the ABI name
     formats: dict[str, Format]
     immediates: dict[str, ImmKind]
     reserved_opcodes: list[int]
+    classes: dict[str, str]            # instruction class -> description
     instructions: list[Instruction]
     pseudos: list[Pseudo]
     by_name: dict[str, Instruction] = field(default_factory=dict)
@@ -172,14 +176,16 @@ def load(path: str | Path = DEFAULT_SPEC) -> Spec:
     with open(path, encoding="utf-8") as fh:
         raw = yaml.safe_load(fh)
     _check_keys("top level", raw, {"isa", "registers", "formats", "immediates",
-                                   "reserved_opcodes", "instructions", "pseudos"},
-                {"isa", "registers", "formats", "immediates", "instructions"})
+                                   "reserved_opcodes", "instruction_classes", "instructions", "pseudos"},
+                {"isa", "registers", "formats", "immediates", "instruction_classes", "instructions"})
     isa = raw["isa"]
+    _check_keys("isa", isa, {"name", "version", "xlen", "endian", "insn_bits"}, {"name", "version"})
     insn_bits = int(isa.get("insn_bits", 32))
     word_mask = (1 << insn_bits) - 1
 
     # ---- registers ----
     regs = raw["registers"]
+    _check_keys("registers", regs, {"count", "prefix", "names", "aliases"}, {"count"})
     count = int(regs["count"])
     prefix = regs.get("prefix", "r")
     reg_names = {i: f"{prefix}{i}" for i in range(count)}
@@ -187,10 +193,19 @@ def load(path: str | Path = DEFAULT_SPEC) -> Spec:
     for num, name in (regs.get("names") or {}).items():
         if not 0 <= int(num) < count:
             raise SpecError(f"register name {name!r}: number {num} out of range")
+        if name in reg_lookup:
+            raise SpecError(f"register name {name!r} is already taken")
         reg_names[int(num)] = name
         reg_lookup[name] = int(num)
     for name, num in (regs.get("aliases") or {}).items():
+        if not 0 <= int(num) < count:
+            raise SpecError(f"register alias {name!r}: number {num} out of range")
+        if name in reg_lookup:
+            raise SpecError(f"register alias {name!r} is already taken")
         reg_lookup[name] = int(num)
+    for name in reg_lookup:
+        if not str(name).isidentifier():
+            raise SpecError(f"register name {name!r} is not a valid identifier")
 
     # ---- formats ----
     formats: dict[str, Format] = {}
@@ -204,6 +219,9 @@ def load(path: str | Path = DEFAULT_SPEC) -> Spec:
                 raise SpecError(f"format {fname}: field {name} [{hi}:{lo}] out of range")
             if used & f.mask:
                 raise SpecError(f"format {fname}: field {name} overlaps another field")
+            if name in REG_FIELDS and 1 << f.width != count:
+                raise SpecError(f"format {fname}: field {name} is {f.width} bits, "
+                                f"which does not address exactly {count} registers")
             used |= f.mask
             fields[name] = f
         if used != word_mask:
@@ -220,22 +238,31 @@ def load(path: str | Path = DEFAULT_SPEC) -> Spec:
     for iname, idef in raw["immediates"].items():
         _check_keys(f"immediate {iname}", idef, {"field", "signed", "bits", "scale", "pcrel"},
                     {"field", "signed"})
+        scale = int(idef.get("scale", 1))
+        if scale < 1 or scale & (scale - 1):
+            raise SpecError(f"immediate {iname}: scale {scale} is not a positive power of two")
+        if "bits" in idef and int(idef["bits"]) < 1:
+            raise SpecError(f"immediate {iname}: bits must be at least 1")
         immediates[iname] = ImmKind(iname, idef["field"], bool(idef["signed"]),
                                     int(idef.get("bits", 0)), int(idef.get("scale", 1)),
                                     bool(idef.get("pcrel", False)))
 
     reserved = [int(x) for x in raw.get("reserved_opcodes") or []]
 
+    classes = dict(raw["instruction_classes"])
+
     # ---- instructions ----
     instructions: list[Instruction] = []
     by_name: dict[str, Instruction] = {}
     for idef in raw["instructions"]:
         where = f"instruction {idef.get('name', '?')}"
-        _check_keys(where, idef, {"name", "format", "enc", "imm", "syntax", "sem", "desc"},
-                    {"name", "format", "enc", "syntax", "sem", "desc"})
+        _check_keys(where, idef, {"name", "class", "format", "enc", "imm", "syntax", "sem", "desc"},
+                    {"name", "class", "format", "enc", "syntax", "sem", "desc"})
         name = idef["name"]
         if name in by_name:
             raise SpecError(f"{where}: duplicate name")
+        if idef["class"] not in classes:
+            raise SpecError(f"{where}: unknown class {idef['class']!r}")
         fmt = formats.get(idef["format"])
         if fmt is None:
             raise SpecError(f"{where}: unknown format {idef['format']!r}")
@@ -294,7 +321,7 @@ def load(path: str | Path = DEFAULT_SPEC) -> Spec:
         if op_val in reserved:
             raise SpecError(f"{where}: uses reserved major opcode 0x{op_val:02x}")
 
-        insn = Instruction(name, fmt, dict(idef["enc"]), idef["syntax"], idef["sem"],
+        insn = Instruction(name, idef["class"], fmt, dict(idef["enc"]), idef["syntax"], idef["sem"],
                            str(idef["desc"]), imm, mask, match, operands)
         instructions.append(insn)
         by_name[name] = insn
@@ -311,12 +338,24 @@ def load(path: str | Path = DEFAULT_SPEC) -> Spec:
     for pdef in raw.get("pseudos") or []:
         _check_keys(f"pseudo {pdef.get('name', '?')}", pdef, {"name", "syntax", "expand"},
                     {"name", "syntax", "expand"})
-        if pdef["name"] in by_name:
-            raise SpecError(f"pseudo {pdef['name']}: clashes with a real instruction")
+        where = f"pseudo {pdef['name']}"
+        if pdef["name"] in by_name or pdef["name"] in ASSEMBLER_BUILTINS:
+            raise SpecError(f"{where}: clashes with a real instruction or assembler builtin")
+        if any(p.name == pdef["name"] for p in pseudos):
+            raise SpecError(f"{where}: duplicate name")
+        params = PLACEHOLDER_RE.findall(pdef["syntax"])
+        if len(set(params)) != len(params):
+            raise SpecError(f"{where}: operand repeated in syntax")
+        for line in pdef["expand"]:
+            if line.split(None, 1)[0] not in by_name:
+                raise SpecError(f"{where}: expands to unknown instruction {line!r}")
+            unknown = set(PLACEHOLDER_RE.findall(line)) - set(params)
+            if unknown:
+                raise SpecError(f"{where}: expansion uses unknown operands {sorted(unknown)}")
         pseudos.append(Pseudo(pdef["name"], pdef["syntax"], list(pdef["expand"])))
 
     return Spec(isa["name"], str(isa.get("version", "")), insn_bits, count, reg_names,
-                reg_lookup, formats, immediates, reserved, instructions, pseudos, by_name)
+                reg_lookup, set(regs.get("aliases") or {}), formats, immediates, reserved, classes, instructions, pseudos, by_name)
 
 
 if __name__ == "__main__":

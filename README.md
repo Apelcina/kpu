@@ -42,6 +42,21 @@ python3 tools/kpu_as.py tests/asm/hello.s -o hello.bin
 python3 tools/kpu_dis.py hello.bin      # disassemble
 ```
 
+Measure a program, or compare two runs:
+
+```sh
+./build/sim/kpu-sim --stats-json run.json hello.bin
+python3 tools/kpu_stats.py run.json
+python3 tools/kpu_stats.py before.json after.json --csv diff.csv
+```
+
+To compare two designs over several programs, collect one JSON file per program and
+paste the result into [docs/kpu-dashboard.xlsx](docs/kpu-dashboard.xlsx):
+
+```sh
+python3 tools/kpu_dashboard.py --design "Base ISA" runs/a/*.json -o run_a.tsv
+```
+
 After editing the spec, run `cmake --build build --target docs` to refresh the
 ISA reference. A test fails if it is out of date.
 

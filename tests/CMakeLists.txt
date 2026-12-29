@@ -12,10 +12,29 @@ endforeach()
 add_test(NAME roundtrip
   COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_roundtrip.py)
 
+# Compare the tools with encodings worked out by hand, independent of the spec.
+add_test(NAME golden_encodings
+  COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_golden.py)
+
+# No instruction may go unexecuted by the programs above.
+add_test(NAME instruction_coverage
+  COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_coverage.py
+          --sim $<TARGET_FILE:kpu-sim>)
+
 # The simulator's generated disassembler must agree with the Python one.
 add_test(NAME sim_disasm_matches_python
   COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_sim_trace.py
           --sim $<TARGET_FILE:kpu-sim> --work-dir ${CMAKE_CURRENT_BINARY_DIR})
+
+# Statistics export and the report tool, against hand-computed counts.
+add_test(NAME stats
+  COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_stats.py
+          --sim $<TARGET_FILE:kpu-sim>)
+
+# Table export for docs/kpu-dashboard.xlsx, and its columns against the workbook.
+add_test(NAME dashboard
+  COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_dashboard.py
+          --sim $<TARGET_FILE:kpu-sim>)
 
 # Assembler error cases and spec validation.
 add_test(NAME tools

@@ -42,10 +42,23 @@ def gen_header(spec: kpuisa.Spec, spec_name: str) -> str:
     out.append("};\n\n")
     out.append("inline const char* mnemonic(Op op) { return kMnemonics[static_cast<std::size_t>(op)]; }\n\n")
 
+    out.append("// Class of each Op, as an index into kClassNames; -1 for ILLEGAL.\n")
+    class_index = {name: i for i, name in enumerate(spec.classes)}
+    out.append("inline constexpr const char* kClassNames[] = {"
+               + ", ".join(f'"{c}"' for c in spec.classes) + "};\n")
+    out.append(f"inline constexpr std::size_t kNumClasses = {len(spec.classes)};\n")
+    out.append("inline constexpr int kOpClass[] = {"
+               + ", ".join(["-1"] + [str(class_index[i.cls]) for i in spec.instructions]) + "};\n\n")
+
     out.append(f"inline constexpr unsigned kNumRegs = {spec.reg_count};\n")
     out.append("inline constexpr const char* kRegNames[] = {")
     out.append(", ".join(f'"{spec.reg_names[i]}"' for i in range(spec.reg_count)))
     out.append("};\n\n")
+
+    out.append("// Register numbers by name, so nothing outside the spec repeats them.\nnamespace reg {\n")
+    out += [f"inline constexpr unsigned {name} = {num};\n"
+            for name, num in spec.reg_lookup.items() if name in spec.reg_names.values() or name in spec.reg_aliases]
+    out.append("}  // namespace reg\n\n")
 
     out.append("struct Decoded {\n  Op op = Op::ILLEGAL;\n  uint32_t raw = 0;\n"
                "  uint8_t rd = 0, ra = 0, rb = 0;\n  int32_t imm = 0;\n};\n\n")
@@ -171,11 +184,11 @@ def gen_docs(spec: kpuisa.Spec, spec_name: str) -> str:
               "register, `W(n, v)` writes one, `imm` is the decoded immediate, `pc` is this instruction's\n"
               "address and `npc` is the next one (`pc + 4` unless assigned). Branch and jump immediates are\n"
               "written as target addresses in assembly.\n")
-    md.append("\n| Mnemonic | Operands | Format | Mask | Match | Description | Semantics |\n"
-              "|---|---|---|---|---|---|---|\n")
+    md.append("\n| Mnemonic | Operands | Class | Format | Mask | Match | Description | Semantics |\n"
+              "|---|---|---|---|---|---|---|---|\n")
     for i in spec.instructions:
         sem = i.sem.replace("|", "\\|")
-        md.append(f"| `{i.name}` | {show_operands(i.syntax)} | {i.format.name} | `0x{i.mask:08x}` | `0x{i.match:08x}` | "
+        md.append(f"| `{i.name}` | {show_operands(i.syntax)} | {i.cls} | {i.format.name} | `0x{i.mask:08x}` | `0x{i.match:08x}` | "
                   f"{i.desc} | `{sem}` |\n")
 
     md.append("\n## Pseudo-instructions\n\n| Pseudo | Operands | Expands to |\n|---|---|---|\n")
@@ -186,8 +199,8 @@ def gen_docs(spec: kpuisa.Spec, spec_name: str) -> str:
     return "".join(md)
 
 
-def write_if_changed(path: Path, text: str) -> None:
-    # Always write: build systems compare output timestamps against the spec.
+def write_output(path: Path, text: str) -> None:
+    # Always write, even if unchanged: the build compares timestamps with the spec.
     path.write_text(text, encoding="utf-8", newline="\n")
 
 
@@ -204,9 +217,9 @@ def main() -> int:
     out = Path(args.out_dir)
     out.mkdir(parents=True, exist_ok=True)
     spec_name = Path(args.spec).name
-    write_if_changed(out / "kpu_isa_gen.h", gen_header(spec, spec_name))
-    write_if_changed(out / "kpu_exec_gen.inc", gen_exec(spec, spec_name))
-    write_if_changed(out / "isa-reference.md", gen_docs(spec, spec_name))
+    write_output(out / "kpu_isa_gen.h", gen_header(spec, spec_name))
+    write_output(out / "kpu_exec_gen.inc", gen_exec(spec, spec_name))
+    write_output(out / "isa-reference.md", gen_docs(spec, spec_name))
     return 0
 
 

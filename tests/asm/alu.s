@@ -189,6 +189,42 @@ ok29:
         j    fail
 ok30:   ble  a1, a0, fail
 
+        li   s0, 31                     # and, or, xor
+        li   a0, 0xff00ff00
+        li   a1, 0x0ff00ff0
+        and  t0, a0, a1
+        li   t1, 0x0f000f00
+        bne  t0, t1, fail
+        or   t0, a0, a1
+        li   t1, 0xfff0fff0
+        bne  t0, t1, fail
+        xor  t0, a0, a1
+        li   t1, 0xf0f0f0f0
+        bne  t0, t1, fail
+
+        li   s0, 32                     # xori zero-extends its immediate
+        xori t0, a0, 0xffff
+        li   t1, 0xff0000ff
+        bne  t0, t1, fail
+
+        li   s0, 33                     # slli, srli
+        li   a0, 0x80000001
+        slli t0, a0, 4
+        li   t1, 0x10
+        bne  t0, t1, fail
+        srli t0, a0, 4
+        li   t1, 0x08000000
+        bne  t0, t1, fail
+
+        li   s0, 34                     # not, neg pseudos
+        li   a0, 5
+        not  t0, a0
+        li   t1, -6
+        bne  t0, t1, fail
+        neg  t0, a0
+        li   t1, -5
+        bne  t0, t1, fail
+
         # all checks passed: print the message and exit(0)
         la   s1, passed
         li   a7, 1

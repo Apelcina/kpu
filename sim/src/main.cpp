@@ -1,10 +1,12 @@
 // kpu-sim: functional simulator for KPU32 flat binaries.
 //
 // Exit status: the program's exit code (ecall exit), or
+//   123  stopped at ebreak
 //   124  instruction limit reached
 //   125  trap
 //   126  usage or load error
 
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -16,6 +18,7 @@
 
 #include "kpu/cpu.h"
 #include "kpu/memory.h"
+#include "kpu/stats.h"
 #include "kpu/trap.h"
 
 namespace {
@@ -24,6 +27,7 @@ void usage() {
   std::cerr << "usage: kpu-sim [options] program.bin\n"
                "  --trace          print every executed instruction to stderr\n"
                "  --stats          print instruction counts to stderr at exit\n"
+               "  --stats-json F   write raw counters to file F (see tools/kpu_stats.py)\n"
                "  --disasm         disassemble the binary to stdout instead of running it\n"
                "  --max-insns N    stop after N instructions (default 100000000)\n"
                "  --mem-size N     memory size in bytes (default 16 MiB)\n";
@@ -35,24 +39,12 @@ bool parse_u64(const char* s, uint64_t& out) {
   return end && *end == '\0' && end != s;
 }
 
-void print_stats(const kpu::Cpu& cpu) {
-  std::cerr << "instructions retired: " << cpu.instret() << '\n';
-  const auto& counts = cpu.op_counts();
-  for (std::size_t i = 0; i < counts.size(); ++i) {
-    if (counts[i] == 0) continue;
-    char buf[64];
-    std::snprintf(buf, sizeof buf, "  %-8s %12llu\n", kpu::kMnemonics[i],
-                  static_cast<unsigned long long>(counts[i]));
-    std::cerr << buf;
-  }
-}
-
 }  // namespace
 
 int main(int argc, char** argv) {
   bool trace = false, stats = false, disasm = false;
   uint64_t max_insns = 100'000'000, mem_size = 16u << 20;
-  std::string path;
+  std::string path, stats_json;
 
   for (int i = 1; i < argc; ++i) {
     std::string a = argv[i];
@@ -60,6 +52,8 @@ int main(int argc, char** argv) {
       trace = true;
     } else if (a == "--stats") {
       stats = true;
+    } else if (a == "--stats-json" && i + 1 < argc) {
+      stats_json = argv[++i];
     } else if (a == "--disasm") {
       disasm = true;
     } else if (a == "--max-insns" && i + 1 < argc) {
@@ -112,6 +106,7 @@ int main(int argc, char** argv) {
   if (trace) cpu.set_trace(&std::cerr);
 
   int status = 0;
+  const auto start = std::chrono::steady_clock::now();
   try {
     while (cpu.state() == kpu::Cpu::State::Running) {
       if (cpu.instret() >= max_insns) {
@@ -127,6 +122,7 @@ int main(int argc, char** argv) {
     if (cpu.state() == kpu::Cpu::State::Breakpoint) {
       std::cout.flush();
       std::cerr << "kpu-sim: ebreak at pc 0x" << std::hex << cpu.pc() << std::dec << '\n';
+      status = 123;
     }
   } catch (const kpu::Trap& t) {
     std::cout.flush();
@@ -134,7 +130,17 @@ int main(int argc, char** argv) {
               << ")\n";
     status = 125;
   }
+  const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - start;
   std::cout.flush();
-  if (stats) print_stats(cpu);
+  if (stats) kpu::print_stats(std::cerr, cpu);
+  if (!stats_json.empty()) {
+    std::ofstream out(stats_json);
+    kpu::write_stats_json(out, cpu, status, elapsed.count());
+    out.close();
+    if (!out) {
+      std::cerr << "kpu-sim: cannot write " << stats_json << '\n';
+      return 126;
+    }
+  }
   return status;
 }

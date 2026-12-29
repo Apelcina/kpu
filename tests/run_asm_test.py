@@ -4,6 +4,7 @@
 Expectations live in the test source as comments:
   # EXPECT-OUT: text      one line of expected stdout (repeatable; joined with \\n)
   # EXPECT-EXIT: N        expected exit status (default 0)
+  # EXPECT-ERR: text      text that must appear in stderr (repeatable)
 """
 
 from __future__ import annotations
@@ -27,12 +28,14 @@ def main() -> int:
 
     src = Path(args.source)
     text = src.read_text(encoding="utf-8")
-    out_lines, exit_code, has_out = [], 0, False
+    out_lines, err_texts, exit_code, has_out = [], [], 0, False
     for line in text.splitlines():
         s = line.strip()
         if s.startswith("# EXPECT-OUT:"):
             has_out = True
             out_lines.append(s[len("# EXPECT-OUT:"):].removeprefix(" "))
+        elif s.startswith("# EXPECT-ERR:"):
+            err_texts.append(s.split(":", 1)[1].strip())
         elif s.startswith("# EXPECT-EXIT:"):
             exit_code = int(s.split(":", 1)[1])
     expected_out = "\n".join(out_lines) + ("\n" if has_out else "")
@@ -53,6 +56,10 @@ def main() -> int:
     if r.returncode != exit_code:
         print(f"exit status {r.returncode}, expected {exit_code}")
         ok = False
+    for text in err_texts:
+        if text not in r.stderr:
+            print(f"stderr does not mention {text!r}")
+            ok = False
     sys.stderr.write(r.stderr)
     return 0 if ok else 1
 

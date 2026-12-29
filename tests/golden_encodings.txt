@@ -1,0 +1,51 @@
+# Encodings worked out by hand from the field layouts in docs/notes/0001-base-isa.md.
+# They do not come from the spec or the tools, so they catch mistakes that
+# every spec-driven tool would share. Never regenerate this file from output:
+# if an encoding changes on purpose, work the new word out by hand.
+# word      pc      assembly
+04221800  0       add a0, a1, a2
+04221801  0       sub a0, a1, a2
+04221802  0       and a0, a1, a2
+04221803  0       or a0, a1, a2
+04221804  0       xor a0, a1, a2
+04221805  0       sll a0, a1, a2
+04221806  0       srl a0, a1, a2
+0533f807  0       sra t0, s0, lr
+04221808  0       slt a0, a1, a2
+04221809  0       sltu a0, a1, a2
+04221810  0       mul a0, a1, a2
+04221811  0       mulh a0, a1, a2
+04221812  0       mulhu a0, a1, a2
+04221814  0       div a0, a1, a2
+04221815  0       divu a0, a1, a2
+04221816  0       rem a0, a1, a2
+07fee817  0       remu lr, sp, gp
+0c000000  0       ecall
+0c000001  0       ebreak
+23defff0  0       addi sp, sp, -16
+24220005  0       slti a0, a1, 5
+28220005  0       sltiu a0, a1, 5
+2c220005  0       andi a0, a1, 5
+3021ffff  0       ori a0, a0, 65535
+34220005  0       xori a0, a1, 5
+38220005  0       slli a0, a1, 5
+3c220005  0       srli a0, a1, 5
+4022001f  0       srai a0, a1, 31
+45201234  0       lui t0, 4660
+60220004  0       lb a0, 4(a1)
+64220004  0       lh a0, 4(a1)
+6bfe000c  0       lw lr, 12(sp)
+7033ffff  0       lbu a0, -1(s0)
+74220004  0       lhu a0, 4(a1)
+8043ff80  0       sb a1, -128(a2)
+84220004  0       sh a0, 4(a1)
+8a9e0004  0       sw s1, 4(sp)
+a0220004  0x100   beq a0, a1, 0x110
+a420ffff  0x100   bne a0, zero, 0xfc
+a8220004  0x100   blt a0, a1, 0x110
+ac220004  0x100   bge a0, a1, 0x110
+b0220004  0x100   bltu a0, a1, 0x110
+b4857fff  0       bgeu a3, a4, 0x1fffc
+c3fffc00  0x1000  jal 0x0
+c4000010  0       j 0x40
+c81f0000  0       jalr zero, 0(lr)

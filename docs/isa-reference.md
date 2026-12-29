@@ -89,54 +89,54 @@ register, `W(n, v)` writes one, `imm` is the decoded immediate, `pc` is this ins
 address and `npc` is the next one (`pc + 4` unless assigned). Branch and jump immediates are
 written as target addresses in assembly.
 
-| Mnemonic | Operands | Format | Mask | Match | Description | Semantics |
-|---|---|---|---|---|---|---|
-| `add` | `rd, ra, rb` | R | `0xfc0007ff` | `0x04000000` | Add | `W(rd, R(ra) + R(rb));` |
-| `sub` | `rd, ra, rb` | R | `0xfc0007ff` | `0x04000001` | Subtract | `W(rd, R(ra) - R(rb));` |
-| `and` | `rd, ra, rb` | R | `0xfc0007ff` | `0x04000002` | Bitwise AND | `W(rd, R(ra) & R(rb));` |
-| `or` | `rd, ra, rb` | R | `0xfc0007ff` | `0x04000003` | Bitwise OR | `W(rd, R(ra) \| R(rb));` |
-| `xor` | `rd, ra, rb` | R | `0xfc0007ff` | `0x04000004` | Bitwise XOR | `W(rd, R(ra) ^ R(rb));` |
-| `sll` | `rd, ra, rb` | R | `0xfc0007ff` | `0x04000005` | Shift left logical (amount mod 32) | `W(rd, R(ra) << (R(rb) & 31));` |
-| `srl` | `rd, ra, rb` | R | `0xfc0007ff` | `0x04000006` | Shift right logical (amount mod 32) | `W(rd, R(ra) >> (R(rb) & 31));` |
-| `sra` | `rd, ra, rb` | R | `0xfc0007ff` | `0x04000007` | Shift right arithmetic (amount mod 32) | `W(rd, u32(s32(R(ra)) >> (R(rb) & 31)));` |
-| `slt` | `rd, ra, rb` | R | `0xfc0007ff` | `0x04000008` | Set if less than (signed) | `W(rd, s32(R(ra)) < s32(R(rb)) ? 1u : 0u);` |
-| `sltu` | `rd, ra, rb` | R | `0xfc0007ff` | `0x04000009` | Set if less than (unsigned) | `W(rd, R(ra) < R(rb) ? 1u : 0u);` |
-| `mul` | `rd, ra, rb` | R | `0xfc0007ff` | `0x04000010` | Multiply, low 32 bits | `W(rd, R(ra) * R(rb));` |
-| `mulh` | `rd, ra, rb` | R | `0xfc0007ff` | `0x04000011` | Multiply signed, high 32 bits | `W(rd, u32(u64(s64(s32(R(ra))) * s64(s32(R(rb)))) >> 32));` |
-| `mulhu` | `rd, ra, rb` | R | `0xfc0007ff` | `0x04000012` | Multiply unsigned, high 32 bits | `W(rd, u32((u64(R(ra)) * u64(R(rb))) >> 32));` |
-| `div` | `rd, ra, rb` | R | `0xfc0007ff` | `0x04000014` | Divide signed (x/0 = -1, INT_MIN/-1 = INT_MIN) | `W(rd, div_s(R(ra), R(rb)));` |
-| `divu` | `rd, ra, rb` | R | `0xfc0007ff` | `0x04000015` | Divide unsigned (x/0 = 0xFFFFFFFF) | `W(rd, div_u(R(ra), R(rb)));` |
-| `rem` | `rd, ra, rb` | R | `0xfc0007ff` | `0x04000016` | Remainder signed (x%0 = x, INT_MIN%-1 = 0) | `W(rd, rem_s(R(ra), R(rb)));` |
-| `remu` | `rd, ra, rb` | R | `0xfc0007ff` | `0x04000017` | Remainder unsigned (x%0 = x) | `W(rd, rem_u(R(ra), R(rb)));` |
-| `ecall` | none | R | `0xffffffff` | `0x0c000000` | Environment call (service number in a7) | `ecall();` |
-| `ebreak` | none | R | `0xffffffff` | `0x0c000001` | Breakpoint (stops the simulator) | `ebreak();` |
-| `addi` | `rd, ra, imm` | I | `0xfc000000` | `0x20000000` | Add sign-extended immediate | `W(rd, R(ra) + u32(imm));` |
-| `slti` | `rd, ra, imm` | I | `0xfc000000` | `0x24000000` | Set if less than immediate (signed) | `W(rd, s32(R(ra)) < imm ? 1u : 0u);` |
-| `sltiu` | `rd, ra, imm` | I | `0xfc000000` | `0x28000000` | Set if less than sign-extended immediate (unsigned compare) | `W(rd, R(ra) < u32(imm) ? 1u : 0u);` |
-| `andi` | `rd, ra, imm` | I | `0xfc000000` | `0x2c000000` | AND zero-extended immediate | `W(rd, R(ra) & u32(imm));` |
-| `ori` | `rd, ra, imm` | I | `0xfc000000` | `0x30000000` | OR zero-extended immediate | `W(rd, R(ra) \| u32(imm));` |
-| `xori` | `rd, ra, imm` | I | `0xfc000000` | `0x34000000` | XOR zero-extended immediate | `W(rd, R(ra) ^ u32(imm));` |
-| `slli` | `rd, ra, imm` | I | `0xfc00ffe0` | `0x38000000` | Shift left logical by immediate | `W(rd, R(ra) << imm);` |
-| `srli` | `rd, ra, imm` | I | `0xfc00ffe0` | `0x3c000000` | Shift right logical by immediate | `W(rd, R(ra) >> imm);` |
-| `srai` | `rd, ra, imm` | I | `0xfc00ffe0` | `0x40000000` | Shift right arithmetic by immediate | `W(rd, u32(s32(R(ra)) >> imm));` |
-| `lui` | `rd, imm` | I | `0xfc1f0000` | `0x44000000` | Load upper immediate (rd = imm << 16) | `W(rd, u32(imm) << 16);` |
-| `lb` | `rd, imm(ra)` | I | `0xfc000000` | `0x60000000` | Load byte, sign-extend | `W(rd, u32(s32(int8_t(load8(R(ra) + u32(imm))))));` |
-| `lh` | `rd, imm(ra)` | I | `0xfc000000` | `0x64000000` | Load halfword, sign-extend | `W(rd, u32(s32(int16_t(load16(R(ra) + u32(imm))))));` |
-| `lw` | `rd, imm(ra)` | I | `0xfc000000` | `0x68000000` | Load word | `W(rd, load32(R(ra) + u32(imm)));` |
-| `lbu` | `rd, imm(ra)` | I | `0xfc000000` | `0x70000000` | Load byte, zero-extend | `W(rd, u32(load8(R(ra) + u32(imm))));` |
-| `lhu` | `rd, imm(ra)` | I | `0xfc000000` | `0x74000000` | Load halfword, zero-extend | `W(rd, u32(load16(R(ra) + u32(imm))));` |
-| `sb` | `rb, imm(ra)` | S | `0xfc000000` | `0x80000000` | Store byte | `store8(R(ra) + u32(imm), uint8_t(R(rb)));` |
-| `sh` | `rb, imm(ra)` | S | `0xfc000000` | `0x84000000` | Store halfword | `store16(R(ra) + u32(imm), uint16_t(R(rb)));` |
-| `sw` | `rb, imm(ra)` | S | `0xfc000000` | `0x88000000` | Store word | `store32(R(ra) + u32(imm), R(rb));` |
-| `beq` | `ra, rb, imm` | B | `0xfc000000` | `0xa0000000` | Branch if equal | `if (R(ra) == R(rb)) npc = pc + u32(imm);` |
-| `bne` | `ra, rb, imm` | B | `0xfc000000` | `0xa4000000` | Branch if not equal | `if (R(ra) != R(rb)) npc = pc + u32(imm);` |
-| `blt` | `ra, rb, imm` | B | `0xfc000000` | `0xa8000000` | Branch if less than (signed) | `if (s32(R(ra)) < s32(R(rb))) npc = pc + u32(imm);` |
-| `bge` | `ra, rb, imm` | B | `0xfc000000` | `0xac000000` | Branch if greater or equal (signed) | `if (s32(R(ra)) >= s32(R(rb))) npc = pc + u32(imm);` |
-| `bltu` | `ra, rb, imm` | B | `0xfc000000` | `0xb0000000` | Branch if less than (unsigned) | `if (R(ra) < R(rb)) npc = pc + u32(imm);` |
-| `bgeu` | `ra, rb, imm` | B | `0xfc000000` | `0xb4000000` | Branch if greater or equal (unsigned) | `if (R(ra) >= R(rb)) npc = pc + u32(imm);` |
-| `jal` | `imm` | J | `0xfc000000` | `0xc0000000` | Jump and link (lr = pc + 4) | `W(31, pc + 4); npc = pc + u32(imm);` |
-| `j` | `imm` | J | `0xfc000000` | `0xc4000000` | Jump | `npc = pc + u32(imm);` |
-| `jalr` | `rd, imm(ra)` | I | `0xfc000000` | `0xc8000000` | Jump to ra + imm and link into rd (misaligned target traps at fetch) | `{ u32 t = R(ra) + u32(imm); W(rd, pc + 4); npc = t; }` |
+| Mnemonic | Operands | Class | Format | Mask | Match | Description | Semantics |
+|---|---|---|---|---|---|---|---|
+| `add` | `rd, ra, rb` | alu | R | `0xfc0007ff` | `0x04000000` | Add | `W(rd, R(ra) + R(rb));` |
+| `sub` | `rd, ra, rb` | alu | R | `0xfc0007ff` | `0x04000001` | Subtract | `W(rd, R(ra) - R(rb));` |
+| `and` | `rd, ra, rb` | alu | R | `0xfc0007ff` | `0x04000002` | Bitwise AND | `W(rd, R(ra) & R(rb));` |
+| `or` | `rd, ra, rb` | alu | R | `0xfc0007ff` | `0x04000003` | Bitwise OR | `W(rd, R(ra) \| R(rb));` |
+| `xor` | `rd, ra, rb` | alu | R | `0xfc0007ff` | `0x04000004` | Bitwise XOR | `W(rd, R(ra) ^ R(rb));` |
+| `sll` | `rd, ra, rb` | alu | R | `0xfc0007ff` | `0x04000005` | Shift left logical (amount mod 32) | `W(rd, R(ra) << (R(rb) & 31));` |
+| `srl` | `rd, ra, rb` | alu | R | `0xfc0007ff` | `0x04000006` | Shift right logical (amount mod 32) | `W(rd, R(ra) >> (R(rb) & 31));` |
+| `sra` | `rd, ra, rb` | alu | R | `0xfc0007ff` | `0x04000007` | Shift right arithmetic (amount mod 32) | `W(rd, u32(s32(R(ra)) >> (R(rb) & 31)));` |
+| `slt` | `rd, ra, rb` | alu | R | `0xfc0007ff` | `0x04000008` | Set if less than (signed) | `W(rd, s32(R(ra)) < s32(R(rb)) ? 1u : 0u);` |
+| `sltu` | `rd, ra, rb` | alu | R | `0xfc0007ff` | `0x04000009` | Set if less than (unsigned) | `W(rd, R(ra) < R(rb) ? 1u : 0u);` |
+| `mul` | `rd, ra, rb` | mul | R | `0xfc0007ff` | `0x04000010` | Multiply, low 32 bits | `W(rd, R(ra) * R(rb));` |
+| `mulh` | `rd, ra, rb` | mul | R | `0xfc0007ff` | `0x04000011` | Multiply signed, high 32 bits | `W(rd, u32(u64(s64(s32(R(ra))) * s64(s32(R(rb)))) >> 32));` |
+| `mulhu` | `rd, ra, rb` | mul | R | `0xfc0007ff` | `0x04000012` | Multiply unsigned, high 32 bits | `W(rd, u32((u64(R(ra)) * u64(R(rb))) >> 32));` |
+| `div` | `rd, ra, rb` | div | R | `0xfc0007ff` | `0x04000014` | Divide signed (x/0 = -1, INT_MIN/-1 = INT_MIN) | `W(rd, div_s(R(ra), R(rb)));` |
+| `divu` | `rd, ra, rb` | div | R | `0xfc0007ff` | `0x04000015` | Divide unsigned (x/0 = 0xFFFFFFFF) | `W(rd, div_u(R(ra), R(rb)));` |
+| `rem` | `rd, ra, rb` | div | R | `0xfc0007ff` | `0x04000016` | Remainder signed (x%0 = x, INT_MIN%-1 = 0) | `W(rd, rem_s(R(ra), R(rb)));` |
+| `remu` | `rd, ra, rb` | div | R | `0xfc0007ff` | `0x04000017` | Remainder unsigned (x%0 = x) | `W(rd, rem_u(R(ra), R(rb)));` |
+| `ecall` | none | system | R | `0xffffffff` | `0x0c000000` | Environment call (service number in a7) | `ecall();` |
+| `ebreak` | none | system | R | `0xffffffff` | `0x0c000001` | Breakpoint (stops the simulator) | `ebreak();` |
+| `addi` | `rd, ra, imm` | alu | I | `0xfc000000` | `0x20000000` | Add sign-extended immediate | `W(rd, R(ra) + u32(imm));` |
+| `slti` | `rd, ra, imm` | alu | I | `0xfc000000` | `0x24000000` | Set if less than immediate (signed) | `W(rd, s32(R(ra)) < imm ? 1u : 0u);` |
+| `sltiu` | `rd, ra, imm` | alu | I | `0xfc000000` | `0x28000000` | Set if less than sign-extended immediate (unsigned compare) | `W(rd, R(ra) < u32(imm) ? 1u : 0u);` |
+| `andi` | `rd, ra, imm` | alu | I | `0xfc000000` | `0x2c000000` | AND zero-extended immediate | `W(rd, R(ra) & u32(imm));` |
+| `ori` | `rd, ra, imm` | alu | I | `0xfc000000` | `0x30000000` | OR zero-extended immediate | `W(rd, R(ra) \| u32(imm));` |
+| `xori` | `rd, ra, imm` | alu | I | `0xfc000000` | `0x34000000` | XOR zero-extended immediate | `W(rd, R(ra) ^ u32(imm));` |
+| `slli` | `rd, ra, imm` | alu | I | `0xfc00ffe0` | `0x38000000` | Shift left logical by immediate | `W(rd, R(ra) << imm);` |
+| `srli` | `rd, ra, imm` | alu | I | `0xfc00ffe0` | `0x3c000000` | Shift right logical by immediate | `W(rd, R(ra) >> imm);` |
+| `srai` | `rd, ra, imm` | alu | I | `0xfc00ffe0` | `0x40000000` | Shift right arithmetic by immediate | `W(rd, u32(s32(R(ra)) >> imm));` |
+| `lui` | `rd, imm` | alu | I | `0xfc1f0000` | `0x44000000` | Load upper immediate (rd = imm << 16) | `W(rd, u32(imm) << 16);` |
+| `lb` | `rd, imm(ra)` | load | I | `0xfc000000` | `0x60000000` | Load byte, sign-extend | `W(rd, u32(s32(int8_t(load8(R(ra) + u32(imm))))));` |
+| `lh` | `rd, imm(ra)` | load | I | `0xfc000000` | `0x64000000` | Load halfword, sign-extend | `W(rd, u32(s32(int16_t(load16(R(ra) + u32(imm))))));` |
+| `lw` | `rd, imm(ra)` | load | I | `0xfc000000` | `0x68000000` | Load word | `W(rd, load32(R(ra) + u32(imm)));` |
+| `lbu` | `rd, imm(ra)` | load | I | `0xfc000000` | `0x70000000` | Load byte, zero-extend | `W(rd, u32(load8(R(ra) + u32(imm))));` |
+| `lhu` | `rd, imm(ra)` | load | I | `0xfc000000` | `0x74000000` | Load halfword, zero-extend | `W(rd, u32(load16(R(ra) + u32(imm))));` |
+| `sb` | `rb, imm(ra)` | store | S | `0xfc000000` | `0x80000000` | Store byte | `store8(R(ra) + u32(imm), uint8_t(R(rb)));` |
+| `sh` | `rb, imm(ra)` | store | S | `0xfc000000` | `0x84000000` | Store halfword | `store16(R(ra) + u32(imm), uint16_t(R(rb)));` |
+| `sw` | `rb, imm(ra)` | store | S | `0xfc000000` | `0x88000000` | Store word | `store32(R(ra) + u32(imm), R(rb));` |
+| `beq` | `ra, rb, imm` | branch | B | `0xfc000000` | `0xa0000000` | Branch if equal | `if (R(ra) == R(rb)) npc = pc + u32(imm);` |
+| `bne` | `ra, rb, imm` | branch | B | `0xfc000000` | `0xa4000000` | Branch if not equal | `if (R(ra) != R(rb)) npc = pc + u32(imm);` |
+| `blt` | `ra, rb, imm` | branch | B | `0xfc000000` | `0xa8000000` | Branch if less than (signed) | `if (s32(R(ra)) < s32(R(rb))) npc = pc + u32(imm);` |
+| `bge` | `ra, rb, imm` | branch | B | `0xfc000000` | `0xac000000` | Branch if greater or equal (signed) | `if (s32(R(ra)) >= s32(R(rb))) npc = pc + u32(imm);` |
+| `bltu` | `ra, rb, imm` | branch | B | `0xfc000000` | `0xb0000000` | Branch if less than (unsigned) | `if (R(ra) < R(rb)) npc = pc + u32(imm);` |
+| `bgeu` | `ra, rb, imm` | branch | B | `0xfc000000` | `0xb4000000` | Branch if greater or equal (unsigned) | `if (R(ra) >= R(rb)) npc = pc + u32(imm);` |
+| `jal` | `imm` | jump | J | `0xfc000000` | `0xc0000000` | Jump and link (lr = pc + 4) | `W(reg::lr, pc + 4); npc = pc + u32(imm);` |
+| `j` | `imm` | jump | J | `0xfc000000` | `0xc4000000` | Jump | `npc = pc + u32(imm);` |
+| `jalr` | `rd, imm(ra)` | jump | I | `0xfc000000` | `0xc8000000` | Jump to ra + imm and link into rd (misaligned target traps at fetch) | `{ u32 t = R(ra) + u32(imm); W(rd, pc + 4); npc = t; }` |
 
 ## Pseudo-instructions
 

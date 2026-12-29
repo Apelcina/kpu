@@ -10,12 +10,13 @@ jobs:
     strategy:
       matrix:
         compiler: [g++, clang++]
+        sanitize: ['OFF', 'ON']
     steps:
       - uses: actions/checkout@v7
       - name: Install dependencies
         run: sudo apt-get update && sudo apt-get install -y ninja-build python3-yaml
       - name: Configure
-        run: cmake -S . -B build -G Ninja -DCMAKE_CXX_COMPILER=${{ matrix.compiler }}
+        run: cmake -S . -B build -G Ninja -DCMAKE_CXX_COMPILER=${{ matrix.compiler }} -DKPU_SANITIZE=${{ matrix.sanitize }}
       - name: Build
         run: cmake --build build
       - name: Test

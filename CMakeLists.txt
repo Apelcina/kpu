@@ -9,6 +9,12 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE RelWithDebInfo CACHE STRING "Build type" FORCE)
 endif()
 
+option(KPU_SANITIZE "Build with address and undefined-behaviour sanitizers" OFF)
+if(KPU_SANITIZE)
+  add_compile_options(-fsanitize=address,undefined -fno-sanitize-recover=all)
+  add_link_options(-fsanitize=address,undefined)
+endif()
+
 find_package(Python3 3.9 REQUIRED COMPONENTS Interpreter)
 
 # ---- everything generated from the ISA spec ----

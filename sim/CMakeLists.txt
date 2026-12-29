@@ -2,6 +2,8 @@ add_executable(kpu-sim
   src/main.cpp
   src/cpu.cpp
   src/memory.cpp
+  src/stats.cpp
+  src/trap.cpp
   ${KPU_GEN_DIR}/kpu_isa_gen.h
   ${KPU_GEN_DIR}/kpu_exec_gen.inc)
 add_dependencies(kpu-sim kpu_gen)
