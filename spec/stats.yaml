@@ -121,7 +121,7 @@ calculated:
   - {id: ai_throughput, group: AI unit, name: Multiply-adds per cycle, formula: ai.multiply_adds / cycles, better: higher, about: Main measure of AI speed}
   - {id: ai_busy, group: AI unit, name: AI unit busy %, formula: ai.busy_cycles / cycles, format: percent, about: How much of the time the unit is used}
   - {id: frame_cycles, group: Camera, name: Cycles per frame, formula: cycles / frames, format: count, better: lower, about: Cost of one image}
-  - {id: fps, group: Camera, name: Frames per second, formula: 1000000 * clock_mhz * frames / cycles, better: higher, about: The starting goal is 5}
+  - {id: fps, group: Camera, name: Frames per second, formula: 1000000 * clock_mhz * frames / cycles, better: higher, about: The starting goal is 10}
 
   - {id: sim_mips, group: Simulator, name: Million instructions/s, formula: instructions / host_seconds / 1000000, about: "Speed of the simulator, not of KPU. It is noisy and never used to judge a design"}
 

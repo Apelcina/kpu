@@ -10,17 +10,24 @@ Everything here is designed from scratch for this project.
 
 ## Target application
 
-A small camera device that reports how many people are facing it: **0, 1, or 2 or
-more**. One example use is a privacy alert when a second person faces a screen.
+A creepy clock: **it stares at you, but only when you are not looking.** Look at it and
+it is an ordinary clock. Look away and, after a random pause, its eyes turn to you.
+Look back and they return to normal before you are sure of what you saw.
 
-- Version 1 detects head direction. Eye gaze needs far more pixels per face and
-  comes later, if at all.
+- A small camera finds a face, where it is, and whether it is turned toward the clock.
+  Head direction is enough; eye gaze needs far more pixels per face.
 - One small int8 neural network runs over a low-resolution grayscale frame. It is
   trained on a PC; KPU only runs it.
-- Images are processed on the device, and only the count leaves it.
-- Starting goal: 5 frames per second on a low-cost FPGA. The network size, clock and
-  goal are assumptions until the int8 kernel and the network have been measured.
-- The camera, serial port, timer and LEDs are memory-mapped devices. The simulator
+- The eyes are drawn on small screens, because motors would be heard.
+- Noticing that someone looked back must be fast; turning toward them can be slow. When
+  the face is lost, the eyes stay on the last place it was seen.
+- Version 1 handles one person. A later version follows several, and stares at whoever
+  is not looking.
+- Images never leave the clock.
+- Starting goal: 10 frames per second on a low-cost FPGA. The network size, clock
+  frequency and goal are assumptions until the int8 kernel and the network have been
+  measured.
+- The camera, screens, serial port and timer are memory-mapped devices. The simulator
   models the same interface, so one program runs on both.
 
 ## Goals
@@ -41,8 +48,8 @@ more**. One example use is a privacy alert when a second person faces a screen.
 | 1 | ISA spec, generator, assembler, functional simulator | Hand-written assembly programs run on `kpu-run`; encoding round-trip tests are generated from the spec | 4-6 weeks at 10-15 h/week |
 | 2 | Cycle-level simulator | 5-stage in-order pipeline with hazards and forwarding, I/D caches, TLB, branch predictor, performance counters, and a per-commit stats history in CI | 6-8 weeks |
 | 3 | LLVM backend | TableGen generated from the spec, MC layer (asm/disasm/ELF), codegen for C, compiling and running CoreMark- and Embench-style benchmarks | 10-12 weeks |
-| 4 | AI extension | int8 dot product, then rescale-and-clamp, then wider vectors; a matrix unit only if measurements justify it. Intrinsics first, then compiler use; the camera network running with measured speedups | 8-10 weeks |
-| 5 | RTL | SystemVerilog core verified against the simulator (lock-step trace compare) with Verilator; runs the camera application on a low-cost FPGA | open-ended |
+| 4 | AI extension | int8 dot product, then rescale-and-clamp, then wider vectors; a matrix unit only if measurements justify it. Intrinsics first, then compiler use; the clock's network running with measured speedups | 8-10 weeks |
+| 5 | RTL | SystemVerilog core verified against the simulator (lock-step trace compare) with Verilator; runs the clock on a low-cost FPGA | open-ended |
 | - | Optional | MLIR path that lowers a tiny model to the matrix instructions | - |
 
 ## Performance reports
