@@ -31,7 +31,16 @@ add_custom_command(
   DEPENDS ${KPU_SPEC} ${CMAKE_SOURCE_DIR}/tools/kpu_gen.py ${CMAKE_SOURCE_DIR}/tools/kpuisa.py
   COMMENT "Generating ISA sources from spec/kpu32.yaml"
   VERBATIM)
-add_custom_target(kpu_gen DEPENDS ${KPU_GEN_OUTPUTS})
+
+set(KPU_STATS_GEN ${KPU_GEN_DIR}/kpu_stats_gen.h)
+add_custom_command(
+  OUTPUT ${KPU_STATS_GEN}
+  COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/kpu_stats_gen.py --out ${KPU_STATS_GEN}
+  DEPENDS ${CMAKE_SOURCE_DIR}/spec/stats.yaml ${KPU_SPEC} ${KPU_GEN_OUTPUTS}
+          ${CMAKE_SOURCE_DIR}/tools/kpu_stats_gen.py ${CMAKE_SOURCE_DIR}/tools/kpustats.py
+  COMMENT "Generating statistics tables from spec/stats.yaml"
+  VERBATIM)
+add_custom_target(kpu_gen DEPENDS ${KPU_GEN_OUTPUTS} ${KPU_STATS_GEN})
 
 # Refresh the committed copy of the ISA reference after editing the spec.
 add_custom_target(docs

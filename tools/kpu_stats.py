@@ -1,26 +1,24 @@
 #!/usr/bin/env python3
-"""Report on kpu-sim statistics, or compare two runs.
+"""Inspect the detailed statistics of one test, or compare two.
 
-  kpu_stats.py run.json                 report one run
-  kpu_stats.py before.json after.json   compare two runs
-  --csv FILE                            also write the table for a spreadsheet
+  kpu_stats.py runs/a/fib.json                    every number for one test
+  kpu_stats.py runs/a/fib.json runs/b/fib.json    before, after and change
+  --csv FILE                                      also write the table as CSV
 
-Input is the raw-counter JSON written by `kpu-sim --stats-json`. Every derived
-number is defined once, in metrics() below, and printed with its formula. A
-metric whose counters were not measured is left out rather than shown as zero.
+This includes the count of every instruction, which the condensed file and the
+workbooks leave out. Statistics are defined in spec/stats.yaml. One that was not
+measured is left out rather than shown as zero.
 """
 
 from __future__ import annotations
 
 import argparse
 import csv
-import json
 import sys
 from dataclasses import dataclass
 
-
-class StatsError(Exception):
-    pass
+import kpuisa
+from kpustats import StatsError, StatsSpec, Test, load_detailed, load_spec
 
 
 @dataclass(frozen=True)
@@ -29,50 +27,33 @@ class Metric:
     name: str
     formula: str
     value: float
-    is_percent: bool = False
+    format: str
 
     def show(self) -> str:
-        return f"{self.value:.2f}%" if self.is_percent else f"{self.value:,}"
+        if self.format == "percent":
+            return f"{100 * self.value:.2f}%"
+        if self.format == "seconds":
+            return f"{self.value:.6f}"
+        return f"{self.value:,.0f}" if self.format == "count" else f"{self.value:,.2f}"
 
 
-def load(path: str) -> dict:
-    try:
-        with open(path, encoding="utf-8") as fh:
-            data = json.load(fh)
-    except (OSError, ValueError) as e:
-        raise StatsError(f"{path}: {e}") from None
-    if not isinstance(data, dict) or data.get("schema") != "kpu-stats":
-        raise StatsError(f"{path}: not a kpu-stats file")
-    if data.get("schema_version") != 1:
-        raise StatsError(f"{path}: unsupported schema version {data.get('schema_version')}")
-    c = data["counters"]
-    for prefix in ("class.", "insn."):
-        total = sum(v for k, v in c.items() if k.startswith(prefix))
-        if total != c["instructions"]:
-            raise StatsError(f"{path}: {prefix}* counters add up to {total}, not {c['instructions']}")
-    return data
-
-
-def metrics(c: dict[str, int]) -> list[Metric]:
-    total = c["instructions"]
-    out = [Metric("Overall", "Instructions", "instructions retired", total)]
-    if total == 0:
-        return out  # percentages of nothing are undefined
-    for key, n in c.items():
-        if key.startswith("class."):
-            name = key.removeprefix("class.")
-            out.append(Metric("Instruction mix", name, f"{name} / instructions", 100 * n / total, True))
-    used = [(n, k.removeprefix("insn.")) for k, n in c.items() if k.startswith("insn.") and n]
+def metrics(spec: StatsSpec, test: Test) -> list[Metric]:
+    out = []
+    for s in spec.all():
+        v = s.value(test.counters)
+        if v is not None:
+            out.append(Metric(s.group, s.name, s.formula or "counted", v, s.format))
+    used = [(n, k.removeprefix("insn.")) for k, n in test.counters.items() if k.startswith("insn.") and n]
     for n, name in sorted(used, key=lambda x: (-x[0], x[1])):
-        out.append(Metric("Instruction counts", name, "times executed", n))
+        out.append(Metric("Instruction counts", name, "counted", n, "count"))
     return out
 
 
 def change(a: Metric, b: Metric) -> str:
-    if a.is_percent:
-        return f"{b.value - a.value:+.2f} points"
+    if a.format == "percent":
+        return f"{100 * (b.value - a.value):+.2f} points"
     if a.value == 0:
-        return "n/a"
+        return "+0.00%" if b.value == 0 else "n/a"
     return f"{100 * (b.value - a.value) / a.value:+.2f}%"
 
 
@@ -115,26 +96,27 @@ def print_table(header: list[str], rows: list[list[str]]) -> None:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("run")
-    ap.add_argument("other", nargs="?", help="second run to compare against the first")
+    ap.add_argument("test")
+    ap.add_argument("other", nargs="?", help="second file to compare against the first")
     ap.add_argument("--csv", help="also write the table to this file")
     args = ap.parse_args()
     try:
-        first = load(args.run)
-        a = metrics(first["counters"])
-        if args.other:
-            second = load(args.other)
-            for path, d in ((args.run, first), (args.other, second)):
-                if d["exit_status"] != 0:
-                    print(f"warning: {path} ended with status {d['exit_status']}", file=sys.stderr)
-            header = ["Group", "Metric", "Before", "After", "Change", "Formula"]
-            rows = compare_rows(a, metrics(second["counters"]))
-        else:
-            header = ["Group", "Metric", "Value", "Formula"]
-            rows = [[m.group, m.name, m.show(), m.formula] for m in a]
-    except StatsError as e:
+        spec = load_spec()
+        paths = [args.test] + ([args.other] if args.other else [])
+        tests = [load_detailed(p, spec) for p in paths]
+    except (StatsError, kpuisa.SpecError) as e:
         print(f"kpu_stats: {e}", file=sys.stderr)
         return 1
+    for path, t in zip(paths, tests):
+        if t.meta["exit_status"] != "0":
+            print(f"warning: {path} ended with status {t.meta['exit_status']}", file=sys.stderr)
+    a = metrics(spec, tests[0])
+    if args.other:
+        header = ["Group", "Metric", "Before", "After", "Change", "Formula"]
+        rows = compare_rows(a, metrics(spec, tests[1]))
+    else:
+        header = ["Group", "Metric", "Value", "Formula"]
+        rows = [[m.group, m.name, m.show(), m.formula] for m in a]
     print_table(header, rows)
     if args.csv:
         with open(args.csv, "w", newline="", encoding="utf-8") as fh:

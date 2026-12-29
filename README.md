@@ -30,32 +30,35 @@ simulator.
 ## Quick start (Linux / WSL2)
 
 ```sh
-sudo apt install build-essential cmake ninja-build python3 python3-yaml git
+sudo apt install build-essential cmake ninja-build python3 python3-yaml python3-openpyxl git
 cmake -S . -B build -G Ninja
 cmake --build build
 ctest --test-dir build --output-on-failure
 
 # assemble and run a program
 python3 tools/kpu_as.py tests/asm/hello.s -o hello.bin
-./build/sim/kpu-sim hello.bin
-./build/sim/kpu-sim --trace hello.bin   # per-instruction trace
+./build/sim/kpu-run hello.bin
+./build/sim/kpu-run --trace hello.bin   # per-instruction trace
 python3 tools/kpu_dis.py hello.bin      # disassemble
 ```
 
-Measure a program, or compare two runs:
+## Measuring performance
+
+`--stats` writes two files per program into a run folder: `hello.json` has every
+counter, and `hello.csv` has the condensed set used for comparisons.
 
 ```sh
-./build/sim/kpu-sim --stats-json run.json hello.bin
-python3 tools/kpu_stats.py run.json
-python3 tools/kpu_stats.py before.json after.json --csv diff.csv
+./build/sim/kpu-run --stats=build/runs/a hello.bin
+python3 tools/kpu_stats.py build/runs/a/hello.json                       # inspect every number
+python3 tools/kpu_compare.py build/runs/a build/runs/b -o build/a_vs_b.xlsx  # compare two runs
 ```
 
-To compare two designs over several programs, collect one JSON file per program and
-paste the result into [docs/kpu-dashboard.xlsx](docs/kpu-dashboard.xlsx):
+The workbook shows run A, run B and the change between them, with live formulas.
+Every statistic is defined in [`spec/stats.yaml`](spec/stats.yaml).
 
-```sh
-python3 tools/kpu_dashboard.py --design "Base ISA" runs/a/*.json -o run_a.tsv
-```
+`python3 tools/kpu_report.py` runs all programs in `bench/` and adds the result to
+[`reports/general-performance`](reports/general-performance), compared with the
+previous run.
 
 After editing the spec, run `cmake --build build --target docs` to refresh the
 ISA reference. A test fails if it is out of date.
@@ -78,9 +81,11 @@ Full details are in the generated
 ## Layout
 
 ```
-spec/       ISA spec (the single source of truth)
-tools/      spec loader, generator, assembler, disassembler (Python)
-sim/        functional simulator (C++20)
+spec/       ISA spec and statistics definitions (the single sources of truth)
+tools/      generators, assembler, disassembler, statistics tools (Python)
+sim/        kpu-run, the simulator (C++20)
+bench/      benchmark programs that check their own results
+reports/    weekly performance reports
 tests/      assembly test programs and generated round-trip tests
 docs/notes/ short design notes, one per significant change
 ```

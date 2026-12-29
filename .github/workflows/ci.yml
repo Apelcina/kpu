@@ -14,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Install dependencies
-        run: sudo apt-get update && sudo apt-get install -y ninja-build python3-yaml
+        run: sudo apt-get update && sudo apt-get install -y ninja-build python3-yaml python3-openpyxl
       - name: Configure
         run: cmake -S . -B build -G Ninja -DCMAKE_CXX_COMPILER=${{ matrix.compiler }} -DKPU_SANITIZE=${{ matrix.sanitize }}
       - name: Build

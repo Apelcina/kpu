@@ -38,12 +38,19 @@ more**. One example use is a privacy alert when a second person faces a screen.
 
 | # | Phase | Deliverable | Rough size |
 |---|-------|-------------|------------|
-| 1 | ISA spec, generator, assembler, functional simulator | Hand-written assembly programs run on `kpu-sim`; encoding round-trip tests are generated from the spec | 4-6 weeks at 10-15 h/week |
+| 1 | ISA spec, generator, assembler, functional simulator | Hand-written assembly programs run on `kpu-run`; encoding round-trip tests are generated from the spec | 4-6 weeks at 10-15 h/week |
 | 2 | Cycle-level simulator | 5-stage in-order pipeline with hazards and forwarding, I/D caches, TLB, branch predictor, performance counters, and a per-commit stats history in CI | 6-8 weeks |
 | 3 | LLVM backend | TableGen generated from the spec, MC layer (asm/disasm/ELF), codegen for C, compiling and running CoreMark- and Embench-style benchmarks | 10-12 weeks |
 | 4 | AI extension | int8 dot product, then rescale-and-clamp, then wider vectors; a matrix unit only if measurements justify it. Intrinsics first, then compiler use; the camera network running with measured speedups | 8-10 weeks |
 | 5 | RTL | SystemVerilog core verified against the simulator (lock-step trace compare) with Verilator; runs the camera application on a low-cost FPGA | open-ended |
 | - | Optional | MLIR path that lowers a tiny model to the matrix instructions | - |
+
+## Weekly performance report
+
+At least once a week, `tools/kpu_report.py` runs the benchmarks and compares the
+result with the previous report. These reports are committed, under
+`reports/general-performance/`. Other comparisons are made when wanted, for example
+before and after a large change, and are not committed.
 
 ## Phase 1 breakdown
 
@@ -59,8 +66,8 @@ more**. One example use is a privacy alert when a second person faces a screen.
    instruction; self-checking ALU edge-case program; hello and fib programs.
 7. [x] Generated ISA reference (`docs/isa-reference.md`), checked in CI so it
    stays current.
-8. [ ] Demo programs: string functions, sorting, a small recursive program
-   (calling convention).
+8. [x] Demo programs: string functions, sorting, a small recursive program
+   (calling convention). They are also the benchmarks, in `bench/`.
 9. [ ] Write up: README walkthrough, design note on the encoding choices, and a
    short post.
 

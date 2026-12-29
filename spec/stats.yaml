@@ -1,0 +1,131 @@
+# Every statistic KPU reports: the single source of truth.
+#
+# tools/kpustats.py loads and validates this file. From it come the condensed file
+# that kpu-run writes, every calculated number, and the columns, formulas and
+# definitions in the workbooks made by tools/kpu_compare.py.
+#
+# counters: recorded by a simulator.
+#   id        name in the statistics files
+#   when      "now", or the phase that will add it. A model that does not measure a
+#             counter leaves it out; it never writes zero.
+#   headline  also shown in the comparison itself, not only in the run sheets
+#   A counter that is not listed here (insn.*, one per instruction) appears only in
+#   the detailed file.
+# calculated: a formula over counters, using + - * / and parentheses. The result is
+#   blank if any counter in it was not measured, or on division by zero.
+# format:  count, number, percent (stored as a fraction) or seconds
+# better:  higher or lower; left out when a change is neither good nor bad
+# same_work: the number can only be judged when both runs execute about the same
+#   number of instructions. Example: loading 4 bytes at once gives fewer loads but the
+#   same misses, so the hit rate drops although the program is faster.
+# checks: the parts must add up to the total, or the file is refused.
+
+counters:
+  - {id: instructions, group: Overall, name: Instructions, when: now, headline: true, better: lower, about: Instructions completed}
+  - {id: cycles, group: Overall, name: Cycles, when: Phase 2, headline: true, better: lower, about: Clock cycles taken}
+  - {id: clock_mhz, group: Overall, name: Clock (MHz), when: Phase 2, about: Assumed clock frequency}
+  - {id: host_seconds, group: Simulator, name: Host seconds, when: now, format: seconds, about: Real time the simulation took. It depends on the PC and is noisy}
+
+  - {id: class.alu, group: Instruction mix, name: ALU count, when: now, about: "Arithmetic, logic, shifts and constants"}
+  - {id: class.mul, group: Instruction mix, name: Multiply count, when: now, about: Integer multiplies}
+  - {id: class.div, group: Instruction mix, name: Divide count, when: now, about: Divides and remainders}
+  - {id: class.load, group: Instruction mix, name: Load count, when: now, about: Memory reads}
+  - {id: class.store, group: Instruction mix, name: Store count, when: now, about: Memory writes}
+  - {id: class.branch, group: Instruction mix, name: Branch count, when: now, about: Conditional branches}
+  - {id: class.jump, group: Instruction mix, name: Jump count, when: now, about: "Jumps, calls and returns"}
+  - {id: class.system, group: Instruction mix, name: System count, when: now, about: ecall and ebreak}
+  - {id: class.ai, group: Instruction mix, name: AI count, when: Phase 4, about: "int8 dot product, rescale and clamp"}
+
+  - {id: useful_cycles, group: Lost cycles, name: Useful cycles, when: Phase 2, about: Cycles that completed an instruction}
+  - {id: lost.icache_miss, group: Lost cycles, name: I-cache miss cycles, when: Phase 2, about: Waiting for an instruction from memory}
+  - {id: lost.mispredict, group: Lost cycles, name: Mispredict cycles, when: Phase 2, about: Restarting after a wrong branch guess}
+  - {id: lost.jump, group: Lost cycles, name: Jump redirect cycles, when: Phase 2, about: Changing address after a jump}
+  - {id: lost.load_use, group: Lost cycles, name: Load-use cycles, when: Phase 2, about: The next instruction needs a loaded value}
+  - {id: lost.address, group: Lost cycles, name: Address wait cycles, when: Phase 2, about: A load or store waits for its address}
+  - {id: lost.dcache_miss, group: Lost cycles, name: D-cache miss cycles, when: Phase 2, about: Waiting for data from memory}
+  - {id: lost.store_buffer, group: Lost cycles, name: Store buffer full cycles, when: Phase 2, about: No room for another store}
+  - {id: lost.muldiv, group: Lost cycles, name: Multiply/divide busy cycles, when: Phase 2, about: Waiting for the multiplier or divider}
+  - {id: lost.ai, group: Lost cycles, name: AI unit wait cycles, when: Phase 4, about: Waiting for the AI unit}
+
+  - {id: load_use, group: Pipeline and branches, name: Load-use loads, when: Phase 2, about: Loads whose result the next instruction needs}
+  - {id: branch.taken, group: Pipeline and branches, name: Taken branches, when: Phase 2, about: Conditional branches that jumped}
+  - {id: branch.mispredicted, group: Pipeline and branches, name: Mispredicted branches, when: Phase 2, about: Wrong branch guesses}
+
+  - {id: icache.fetches, group: Caches, name: Instruction fetches, when: Phase 2, about: Includes wrong-path fetches}
+  - {id: icache.misses, group: Caches, name: I-cache misses, when: Phase 2, about: Fetches not found in the cache}
+  - {id: dcache.load_misses, group: Caches, name: D-cache load misses, when: Phase 2, about: Loads not found in the cache}
+  - {id: dcache.store_misses, group: Caches, name: D-cache store misses, when: Phase 2, about: Stores not found in the cache}
+  - {id: dcache.misses, group: Caches, name: D-cache misses, when: Phase 2, about: Loads and stores not found in the cache}
+  - {id: dcache.miss.first, group: Caches, name: First-access misses, when: Phase 2, about: The line was never loaded before}
+  - {id: dcache.miss.capacity, group: Caches, name: Capacity misses, when: Phase 2, about: The cache is too small}
+  - {id: dcache.miss.conflict, group: Caches, name: Conflict misses, when: Phase 2, about: Too many addresses share one place}
+  - {id: dcache.writebacks, group: Caches, name: Write-backs, when: Phase 2, about: Changed lines written to memory}
+
+  - {id: load_cycles, group: Memory, name: Sum of load times, when: Phase 2, about: "Total cycles of every load, start to finish"}
+  - {id: memory.requests, group: Memory, name: Memory requests, when: Phase 2, about: Cache lines read or written}
+  - {id: memory.request_cycles, group: Memory, name: Sum of request times, when: Phase 2, about: Total cycles of every memory request}
+  - {id: memory.bytes, group: Memory, name: Memory bytes, when: Phase 2, about: Bytes moved to and from main memory}
+
+  - {id: ai.multiply_adds, group: AI unit, name: int8 multiply-adds, when: Phase 4, about: Multiply-adds done by the AI unit}
+  - {id: ai.busy_cycles, group: AI unit, name: AI unit busy cycles, when: Phase 4, about: Cycles the AI unit was working}
+  - {id: frames, group: Camera, name: Frames, when: Phase 4, about: Camera images processed}
+
+calculated:
+  - {id: ipc, group: Overall, name: IPC, formula: instructions / cycles, better: higher, same_work: true, about: Instructions completed per cycle}
+  - {id: cpi, group: Overall, name: CPI, formula: cycles / instructions, better: lower, same_work: true, about: Cycles per instruction}
+  - {id: time_ms, group: Overall, name: Simulated time (ms), formula: cycles / clock_mhz / 1000, better: lower, about: Time the real chip would take}
+
+  - {id: alu_share, group: Instruction mix, name: ALU %, formula: class.alu / instructions, format: percent, about: Share of all instructions}
+  - {id: mul_share, group: Instruction mix, name: Multiply %, formula: class.mul / instructions, format: percent, about: Share of all instructions}
+  - {id: div_share, group: Instruction mix, name: Divide %, formula: class.div / instructions, format: percent, about: Share of all instructions}
+  - {id: load_share, group: Instruction mix, name: Load %, formula: class.load / instructions, format: percent, about: Share of all instructions}
+  - {id: store_share, group: Instruction mix, name: Store %, formula: class.store / instructions, format: percent, about: Share of all instructions}
+  - {id: branch_share, group: Instruction mix, name: Branch %, formula: class.branch / instructions, format: percent, about: Share of all instructions}
+  - {id: jump_share, group: Instruction mix, name: Jump %, formula: class.jump / instructions, format: percent, about: Share of all instructions}
+  - {id: system_share, group: Instruction mix, name: System %, formula: class.system / instructions, format: percent, about: Share of all instructions}
+  - {id: ai_share, group: Instruction mix, name: AI %, formula: class.ai / instructions, format: percent, about: Share of all instructions}
+
+  - {id: useful_share, group: Lost cycles, name: Useful %, formula: useful_cycles / cycles, format: percent, better: higher, same_work: true, about: Cycles that completed work}
+  - {id: front_share, group: Lost cycles, name: Front-end %, formula: (lost.icache_miss + lost.mispredict + lost.jump) / cycles, format: percent, better: lower, same_work: true, about: Cycles spent waiting for instructions}
+  - {id: back_share, group: Lost cycles, name: Back-end %, formula: (cycles - useful_cycles - lost.icache_miss - lost.mispredict - lost.jump) / cycles, format: percent, better: lower, same_work: true, about: Cycles spent waiting for data or a busy unit}
+  - {id: icache_miss_share, group: Lost cycles, name: I-cache miss %, formula: lost.icache_miss / cycles, format: percent, better: lower, same_work: true, about: Share of all cycles}
+  - {id: mispredict_share, group: Lost cycles, name: Mispredict %, formula: lost.mispredict / cycles, format: percent, better: lower, same_work: true, about: Share of all cycles}
+  - {id: jump_wait_share, group: Lost cycles, name: Jump redirect %, formula: lost.jump / cycles, format: percent, better: lower, same_work: true, about: Share of all cycles}
+  - {id: load_use_share, group: Lost cycles, name: Load-use %, formula: lost.load_use / cycles, format: percent, better: lower, same_work: true, about: Share of all cycles}
+  - {id: address_share, group: Lost cycles, name: Address wait %, formula: lost.address / cycles, format: percent, better: lower, same_work: true, about: Share of all cycles}
+  - {id: dcache_miss_share, group: Lost cycles, name: D-cache miss %, formula: lost.dcache_miss / cycles, format: percent, better: lower, same_work: true, about: Share of all cycles}
+  - {id: store_buffer_share, group: Lost cycles, name: Store buffer full %, formula: lost.store_buffer / cycles, format: percent, better: lower, same_work: true, about: Share of all cycles}
+  - {id: muldiv_share, group: Lost cycles, name: Multiply/divide busy %, formula: lost.muldiv / cycles, format: percent, better: lower, same_work: true, about: Share of all cycles}
+  - {id: ai_wait_share, group: Lost cycles, name: AI unit wait %, formula: lost.ai / cycles, format: percent, better: lower, same_work: true, about: Share of all cycles}
+
+  - {id: load_use_rate, group: Pipeline and branches, name: Load-use rate, formula: load_use / class.load, format: percent, better: lower, same_work: true, about: High values suggest better instruction ordering would help}
+  - {id: taken_rate, group: Pipeline and branches, name: Taken %, formula: branch.taken / class.branch, format: percent, about: How often branches jump}
+  - {id: mispredict_rate, group: Pipeline and branches, name: Mispredicted %, formula: branch.mispredicted / class.branch, format: percent, better: lower, same_work: true, about: Wrong guesses per branch}
+  - {id: branch_mpki, group: Pipeline and branches, name: Branch MPKI, formula: 1000 * branch.mispredicted / instructions, better: lower, same_work: true, about: "Wrong guesses per 1,000 instructions"}
+
+  - {id: icache_hit, group: Caches, name: I-cache hit %, formula: 1 - icache.misses / icache.fetches, format: percent, better: higher, same_work: true, about: Fetches found in the cache}
+  - {id: icache_mpki, group: Caches, name: I-cache MPKI, formula: 1000 * icache.misses / instructions, better: lower, same_work: true, about: "Misses per 1,000 instructions"}
+  - {id: load_hit, group: Caches, name: D-cache load hit %, formula: 1 - dcache.load_misses / class.load, format: percent, better: higher, same_work: true, about: Loads found in the cache}
+  - {id: store_hit, group: Caches, name: D-cache store hit %, formula: 1 - dcache.store_misses / class.store, format: percent, better: higher, same_work: true, about: Stores found in the cache}
+  - {id: dcache_hit, group: Caches, name: D-cache hit %, formula: 1 - dcache.misses / (class.load + class.store), format: percent, better: higher, same_work: true, about: Loads and stores found in the cache}
+  - {id: dcache_mpki, group: Caches, name: D-cache MPKI, formula: 1000 * dcache.misses / instructions, better: lower, same_work: true, about: "Misses per 1,000 instructions"}
+  - {id: first_share, group: Caches, name: First-access miss %, formula: dcache.miss.first / dcache.misses, format: percent, about: Share of D-cache misses}
+  - {id: capacity_share, group: Caches, name: Capacity miss %, formula: dcache.miss.capacity / dcache.misses, format: percent, about: Share of D-cache misses}
+  - {id: conflict_share, group: Caches, name: Conflict miss %, formula: dcache.miss.conflict / dcache.misses, format: percent, about: Share of D-cache misses}
+
+  - {id: load_time, group: Memory, name: Average load time (cycles), formula: load_cycles / class.load, better: lower, same_work: true, about: Average memory access time}
+  - {id: request_time, group: Memory, name: Average memory delay (cycles), formula: memory.request_cycles / memory.requests, better: lower, about: Time for one memory request}
+  - {id: bytes_per_cycle, group: Memory, name: Bytes per cycle, formula: memory.bytes / cycles, about: Memory traffic}
+  - {id: bandwidth, group: Memory, name: Bandwidth (MB/s), formula: memory.bytes / cycles * clock_mhz, about: Memory traffic per second}
+
+  - {id: ai_throughput, group: AI unit, name: Multiply-adds per cycle, formula: ai.multiply_adds / cycles, better: higher, about: Main measure of AI speed}
+  - {id: ai_busy, group: AI unit, name: AI unit busy %, formula: ai.busy_cycles / cycles, format: percent, about: How much of the time the unit is used}
+  - {id: frame_cycles, group: Camera, name: Cycles per frame, formula: cycles / frames, format: count, better: lower, about: Cost of one image}
+  - {id: fps, group: Camera, name: Frames per second, formula: 1000000 * clock_mhz * frames / cycles, better: higher, about: The starting goal is 5}
+
+  - {id: sim_mips, group: Simulator, name: Million instructions/s, formula: instructions / host_seconds / 1000000, about: "Speed of the simulator, not of KPU. It is noisy and never used to judge a design"}
+
+checks:
+  - {total: instructions, parts: class.*}
+  - {total: instructions, parts: insn.*}
+  - {total: dcache.misses, parts: dcache.miss.*}

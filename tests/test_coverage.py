@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import argparse
-import re
+import json
 import subprocess
 import sys
 import tempfile
@@ -26,8 +26,9 @@ def main() -> int:
             binary, _, _ = Assembler(spec).assemble(src.read_text(encoding="utf-8"))
             path = Path(tmp) / f"{src.stem}.bin"
             path.write_bytes(binary)
-            r = subprocess.run([args.sim, "--stats", str(path)], capture_output=True, text=True, timeout=60)
-            executed |= set(re.findall(r"^  (\w+) +\d+$", r.stderr, re.MULTILINE))
+            subprocess.run([args.sim, f"--stats={tmp}", str(path)], capture_output=True, timeout=60)
+            counters = json.loads(path.with_suffix(".json").read_text())["counters"]
+            executed |= {k.removeprefix("insn.") for k, n in counters.items() if k.startswith("insn.") and n}
     missing = [i.name for i in spec.instructions if i.name not in executed]
     print(f"{len(spec.instructions) - len(missing)}/{len(spec.instructions)} instructions executed")
     if missing:

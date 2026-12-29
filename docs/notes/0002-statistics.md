@@ -2,84 +2,64 @@
 
 ## Problem
 
-Every design change needs a before-and-after measurement, in a form that CI can
-store and two runs can be compared in. The metrics below are the usual ones from
-computer architecture textbooks.
+Every design change needs a before-and-after measurement. Two people read the
+numbers: someone comparing runs, who wants a short table, and someone looking for a
+cause, who wants everything. The metrics are the usual ones from computer
+architecture textbooks.
 
 ## Decision
 
-- **The simulator writes raw counters only**, as JSON (`kpu-sim --stats-json`).
-- **`tools/kpu_stats.py` computes every ratio**, prints its formula, and compares
-  two runs. Each formula exists in one place.
+- **One file defines every statistic:** `spec/stats.yaml`. It holds the name, meaning,
+  formula and format of each one, and lists those planned for later phases.
+- **The simulator writes raw counters only**, never ratios. `kpu-run --stats=DIR`
+  writes two files per program from the same counters:
+  - `<program>.json`, detailed: every counter, including one per instruction.
+  - `<program>.csv`, condensed: the counters listed in `spec/stats.yaml`.
 - **A counter that is not measured is left out**, never written as zero. The
-  functional simulator has no notion of time, so it reports no cycles or IPC.
-- **Totals are checked.** The class and per-instruction counts must each add up to
-  the instruction total, or the tool refuses the file.
-- Instruction classes come from the ISA spec.
-- Changes to a percentage are shown in points, changes to a count in percent.
+  functional model has no notion of time, so it reports no cycles or IPC.
+- **Totals are checked.** Where parts must add up to a total, the tools refuse a file
+  in which they do not.
+- **Each file says what it measured:** the model, the ISA version, and the commit
+  `kpu-run` was built from.
+- Changes to a percentage are shown in points, changes to anything else in percent.
 
-## Metrics
+## Comparison workbooks
 
-Available now: instructions, instruction mix by class, count per instruction,
-simulator speed (instructions / host seconds, in the dashboard only).
+`tools/kpu_compare.py` builds a workbook from two runs: run A, run B and the change,
+one row per test. It is made when needed.
 
-Planned for the cycle-level simulator (Phase 2):
-
-| Group | Metric | Formula |
+| Option | For | Against |
 |---|---|---|
-| Overall | IPC | instructions / cycles |
-| Overall | CPI | cycles / instructions |
-| Overall | Simulated time | cycles / clock frequency |
-| Lost cycles | Front-end share | cycles lost waiting for instructions / cycles |
-| Lost cycles | Back-end share | cycles lost waiting for data or a busy unit / cycles |
-| Lost cycles | Share per cause | cycles lost to that cause / cycles |
-| Pipeline | Load-use rate | loads whose result the next instruction needs / loads |
-| Branches | Taken rate | taken / conditional branches |
-| Branches | Misprediction rate | mispredicted / conditional branches |
-| Branches | MPKI | 1000 x mispredicted / instructions |
-| Each cache | Hit rate, for loads, stores and both | hits / accesses |
-| Each cache | MPKI | 1000 x misses / instructions |
-| Each cache | Misses by cause | compulsory, capacity or conflict misses / misses |
-| Each cache | Write-backs | dirty lines evicted |
-| Memory | Average access time | sum of load latencies / loads |
-| Memory | Bandwidth | bytes transferred / cycles |
-| Memory | Average latency | sum of request latencies / requests |
-| AI unit | Throughput | int8 multiply-adds / cycles |
-| AI unit | Utilization | busy cycles / cycles |
-| Camera | Cycles per frame | cycles / frames |
-| Simulator | Speed | simulated instructions, or cycles, / host seconds |
+| Fill in a template | Keeps formatting changes made by hand | Each new statistic means editing several sheets; git cannot show what changed |
+| **Build it from the spec** | A new statistic appears by itself; the formulas exist once | Changes made by hand are lost when it is rebuilt |
 
-Every cycle is either useful or lost to exactly one cause, so the shares add up to
-100%. The simulator must check this, and must define which cause wins when several
-apply at once.
+A rate can mislead when two runs execute different numbers of instructions. Loading
+4 bytes at once gives fewer loads but the same misses, so the hit rate drops although
+the program is faster. Such rates are not marked better or worse in that case.
 
-Also planned:
+## Weekly report
 
-- **Intervals:** the same counters every N instructions, to show program phases.
-- **Benchmark sets:** one row per program, with a geometric mean of the speedups.
-- **TLB (optional model):** hit rate and page-walk cycles / cycles. The camera
-  device does not need a TLB, so this is off by default.
+`tools/kpu_report.py` runs `bench/`, keeps the run under
+`reports/general-performance/runs/<date>/`, and compares it with the one before in
+`<earlier date>_vs_<date>/`. It stores nothing if a benchmark gives a wrong result.
+A change to a benchmark makes older runs incomparable, so give a changed program a
+new name.
 
-Simulator speed depends on the host machine, so it is reported but never used to
-judge a design. A prefetcher and its accuracy and coverage are added only if
-measurements show a need. Multi-core and coherence metrics do not apply to a
-single-core design.
+## Rules for later phases
 
-Each metric is added together with the model that produces its counters.
-
-## Dashboard workbook
-
-`docs/kpu-dashboard.xlsx` compares two runs. Recorded counters are pasted into the
-`Run A` and `Run B` sheets; the `Dashboard` sheet shows run A, run B and the change
-between them, matching tests by name. The `Definitions` sheet explains every column.
-The data it ships with is **made up**, not measured.
-
-`tools/kpu_dashboard.py` writes the table to paste, one row per test. Cycle and cache
-columns stay empty until Phase 2. A test checks that the tool's columns match the
-workbook. The workbook's formulas repeat the ones above, so a change to one must be
-made in both.
+- Every cycle is either useful or lost to exactly one cause, so the shares add up to
+  100%. The simulator must check this, and must define which cause wins when several
+  apply at once.
+- Each metric is measured by the model that adds it, in the same change.
+- Simulator speed depends on the host PC, so it is never used to judge a design.
+- Also planned: the same counters every N instructions, to show program phases, and
+  an optional TLB model. A prefetcher and its metrics are added only if measurements
+  show a need. Multi-core metrics do not apply.
 
 ## How it was checked
 
-`tests/test_stats.py` compares the counters with counts worked out by hand for a
-small loop, checks the comparison arithmetic, and checks that bad files are refused.
+- Counters are compared with counts worked out by hand for a small loop.
+- Workbook formulas are worked out in the tests and compared with hand calculations,
+  and were recalculated once with LibreOffice.
+- The results the benchmarks expect are computed separately in Python.
+- Inconsistent, unknown or renamed files and mistakes in `stats.yaml` are refused.
