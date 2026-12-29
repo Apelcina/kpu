@@ -91,6 +91,45 @@ lui, ori = words("li t0, -100000")
 check(spec.disassemble(lui) == f"lui t0, {(-100000 >> 16) & 0xffff}", "li negative hi")
 check(spec.disassemble(ori) == f"ori t0, t0, {-100000 & 0xffff}", "li negative lo")
 
+# ---- instruction formulas ----
+def sem_fails(name: str, sem: str, needle: str) -> None:
+    spec_fails(lambda r: insn(r, name).update(sem=sem), needle)
+
+
+sem_fails("add", "rd = ra +", "cannot parse")
+sem_fails("add", "", "empty")
+sem_fails("add", "W(rd, R(ra) + R(rb));", "unknown operation")  # the old C++ form
+sem_fails("add", "rd = ra + rc", "not an operand")
+sem_fails("add", "rd = ra + imm", "not an operand")
+sem_fails("add", "rd = ra + ra", "does not use ['rb']")
+sem_fails("add", "rd = ra / rb", "not allowed")
+sem_fails("add", "rd = ra + -rb", "not allowed")
+sem_fails("add", "rd = ra + rb + 0x100000000", "not a 32-bit number")
+sem_fails("add", "rd = ra + rb + True", "not a 32-bit number")
+sem_fails("add", "rd = sra(ra)", "takes 2")
+sem_fails("add", "rd = frob(ra, rb)", "unknown operation")
+sem_fails("add", "ra + rb", "not allowed")
+sem_fails("add", "sll(ra, rb)", "not used")
+sem_fails("add", "rd = ra; rd = rb", "written twice")
+sem_fails("add", "rd = store32(ra, rb)", "gives no value")
+sem_fails("add", "rd = load32(ra + rb)", "class 'alu' does not match")
+sem_fails("addi", "imm = ra; rd = ra", "cannot be written")
+sem_fails("addi", "rd = pc + imm + ra", "PC-relative")
+sem_fails("lw", "rd = load32(ra + imm) + load32(ra)", "more than one load")
+sem_fails("sw", "store32(ra + imm, rb); ra = ra + 4", "must stand alone")
+sem_fails("beq", "if ra: pc = pc + imm; rb = ra", "must be a comparison")
+sem_fails("beq", "if ra - rb: pc = pc + imm", "must be a comparison")
+sem_fails("beq", "if eq(ra, rb): pc = pc + imm\nelse: pc = ra", "else is not supported")
+sem_fails("beq", "pc = pc + imm + ra + rb", "class 'branch' does not match")
+sem_fails("beq", "if eq(ra, rb): pc = imm", "PC-relative")
+
+jalr = spec.by_name["jalr"].sem
+check((jalr.reads, jalr.writes) == ({"pc", "ra", "imm"}, {"rd", "pc"}), "registers jalr reads and writes")
+ecall = spec.by_name["ecall"].sem
+check((ecall.reads, ecall.writes) == ({"a7", "a0"}, set()), "registers ecall reads and writes")
+blt = spec.by_name["blt"].sem
+check((blt.reads, blt.writes) == ({"pc", "ra", "rb", "imm"}, {"pc"}), "registers blt reads and writes")
+
 # ---- spec validation ----
 spec_fails(lambda r: insn(r, "sub")["enc"].update(func=0), "encoding conflict")
 spec_fails(lambda r: insn(r, "add").update(bogus=1), "unknown keys")

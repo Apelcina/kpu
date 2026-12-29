@@ -48,18 +48,16 @@ void Cpu::execute(const Decoded& d) {
   pc_ = npc;
 }
 
-void Cpu::ecall() {
-  const u32 service = R(reg::a7);
-  const u32 arg = R(reg::a0);
+void Cpu::ecall(u32 service, u32 arg) {
   switch (service) {
-    case 0:  // exit(a0)
+    case 0:  // exit(arg)
       exit_code_ = static_cast<int>(arg & 0xFF);
       state_ = State::Exited;
       break;
-    case 1:  // putchar(a0)
+    case 1:  // putchar(arg)
       console_.put(static_cast<char>(arg & 0xFF));
       break;
-    case 2:  // print signed decimal(a0)
+    case 2:  // print signed decimal(arg)
       console_ << static_cast<s32>(arg);
       break;
     default:

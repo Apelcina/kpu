@@ -37,7 +37,7 @@ A rate can mislead when two runs execute different numbers of instructions. Load
 4 bytes at once gives fewer loads but the same misses, so the hit rate drops although
 the program is faster. Such rates are not marked better or worse in that case.
 
-## Weekly report
+## Performance reports
 
 `tools/kpu_report.py` runs `bench/`, keeps the run under
 `reports/general-performance/runs/<date>/`, and compares it with the one before in

@@ -5,13 +5,14 @@
 # tools/kpu_as.py / tools/kpu_dis.py are driven by it at runtime.
 #
 # Field ranges are [hi, lo], inclusive, bit 0 = LSB.
-# Semantics are one C++ statement using the helper API in sim/src/cpu.cpp:
-#   R(n) read GPR, W(n, v) write GPR (writes to r0 are dropped)
-#   rd ra rb   register numbers; imm  decoded immediate (int32_t, already
-#              sign/zero-extended and scaled); pc  this instruction's address;
-#   npc        next PC (defaults to pc + 4); reg::lr etc.  register numbers by name
-#   load8/16/32(addr), store8/16/32(addr, v), ecall(), ebreak()
-#   u32 / s32 / u64 / s64 type aliases; div_s/div_u/rem_s/rem_u helpers
+# `sem` says what the instruction does, as a small formula that generators can take
+# apart. tools/kpusem.py defines the language and lists every operation. In short:
+#   rd = ra + imm        32-bit values that wrap around; operators + - * & | ^
+#   rd = sra(ra, rb)     named operations; _s is signed, _u unsigned
+#   if eq(ra, rb): ...   only when the comparison holds
+#   pc                   this instruction's address; assigning to it jumps
+#   lr, a0, ...          a register by its ABI name
+# All values are read before anything is written.
 
 isa:
   name: KPU32
@@ -104,64 +105,64 @@ instruction_classes:
 
 instructions:
   # ---- register-register ALU: op 0x01, selected by func ----
-  - {name: add,   class: alu, format: R, enc: {op: 0x01, func: 0x000}, syntax: "{rd}, {ra}, {rb}", sem: "W(rd, R(ra) + R(rb));", desc: Add}
-  - {name: sub,   class: alu, format: R, enc: {op: 0x01, func: 0x001}, syntax: "{rd}, {ra}, {rb}", sem: "W(rd, R(ra) - R(rb));", desc: Subtract}
-  - {name: and,   class: alu, format: R, enc: {op: 0x01, func: 0x002}, syntax: "{rd}, {ra}, {rb}", sem: "W(rd, R(ra) & R(rb));", desc: Bitwise AND}
-  - {name: or,    class: alu, format: R, enc: {op: 0x01, func: 0x003}, syntax: "{rd}, {ra}, {rb}", sem: "W(rd, R(ra) | R(rb));", desc: Bitwise OR}
-  - {name: xor,   class: alu, format: R, enc: {op: 0x01, func: 0x004}, syntax: "{rd}, {ra}, {rb}", sem: "W(rd, R(ra) ^ R(rb));", desc: Bitwise XOR}
-  - {name: sll,   class: alu, format: R, enc: {op: 0x01, func: 0x005}, syntax: "{rd}, {ra}, {rb}", sem: "W(rd, R(ra) << (R(rb) & 31));", desc: Shift left logical (amount mod 32)}
-  - {name: srl,   class: alu, format: R, enc: {op: 0x01, func: 0x006}, syntax: "{rd}, {ra}, {rb}", sem: "W(rd, R(ra) >> (R(rb) & 31));", desc: Shift right logical (amount mod 32)}
-  - {name: sra,   class: alu, format: R, enc: {op: 0x01, func: 0x007}, syntax: "{rd}, {ra}, {rb}", sem: "W(rd, u32(s32(R(ra)) >> (R(rb) & 31)));", desc: Shift right arithmetic (amount mod 32)}
-  - {name: slt,   class: alu, format: R, enc: {op: 0x01, func: 0x008}, syntax: "{rd}, {ra}, {rb}", sem: "W(rd, s32(R(ra)) < s32(R(rb)) ? 1u : 0u);", desc: Set if less than (signed)}
-  - {name: sltu,  class: alu, format: R, enc: {op: 0x01, func: 0x009}, syntax: "{rd}, {ra}, {rb}", sem: "W(rd, R(ra) < R(rb) ? 1u : 0u);", desc: Set if less than (unsigned)}
-  - {name: mul,   class: mul, format: R, enc: {op: 0x01, func: 0x010}, syntax: "{rd}, {ra}, {rb}", sem: "W(rd, R(ra) * R(rb));", desc: "Multiply, low 32 bits"}
-  - {name: mulh,  class: mul, format: R, enc: {op: 0x01, func: 0x011}, syntax: "{rd}, {ra}, {rb}", sem: "W(rd, u32(u64(s64(s32(R(ra))) * s64(s32(R(rb)))) >> 32));", desc: "Multiply signed, high 32 bits"}
-  - {name: mulhu, class: mul, format: R, enc: {op: 0x01, func: 0x012}, syntax: "{rd}, {ra}, {rb}", sem: "W(rd, u32((u64(R(ra)) * u64(R(rb))) >> 32));", desc: "Multiply unsigned, high 32 bits"}
-  - {name: div,   class: div, format: R, enc: {op: 0x01, func: 0x014}, syntax: "{rd}, {ra}, {rb}", sem: "W(rd, div_s(R(ra), R(rb)));", desc: "Divide signed (x/0 = -1, INT_MIN/-1 = INT_MIN)"}
-  - {name: divu,  class: div, format: R, enc: {op: 0x01, func: 0x015}, syntax: "{rd}, {ra}, {rb}", sem: "W(rd, div_u(R(ra), R(rb)));", desc: "Divide unsigned (x/0 = 0xFFFFFFFF)"}
-  - {name: rem,   class: div, format: R, enc: {op: 0x01, func: 0x016}, syntax: "{rd}, {ra}, {rb}", sem: "W(rd, rem_s(R(ra), R(rb)));", desc: "Remainder signed (x%0 = x, INT_MIN%-1 = 0)"}
-  - {name: remu,  class: div, format: R, enc: {op: 0x01, func: 0x017}, syntax: "{rd}, {ra}, {rb}", sem: "W(rd, rem_u(R(ra), R(rb)));", desc: "Remainder unsigned (x%0 = x)"}
+  - {name: add,   class: alu, format: R, enc: {op: 0x01, func: 0x000}, syntax: "{rd}, {ra}, {rb}", sem: "rd = ra + rb", desc: Add}
+  - {name: sub,   class: alu, format: R, enc: {op: 0x01, func: 0x001}, syntax: "{rd}, {ra}, {rb}", sem: "rd = ra - rb", desc: Subtract}
+  - {name: and,   class: alu, format: R, enc: {op: 0x01, func: 0x002}, syntax: "{rd}, {ra}, {rb}", sem: "rd = ra & rb", desc: Bitwise AND}
+  - {name: or,    class: alu, format: R, enc: {op: 0x01, func: 0x003}, syntax: "{rd}, {ra}, {rb}", sem: "rd = ra | rb", desc: Bitwise OR}
+  - {name: xor,   class: alu, format: R, enc: {op: 0x01, func: 0x004}, syntax: "{rd}, {ra}, {rb}", sem: "rd = ra ^ rb", desc: Bitwise XOR}
+  - {name: sll,   class: alu, format: R, enc: {op: 0x01, func: 0x005}, syntax: "{rd}, {ra}, {rb}", sem: "rd = sll(ra, rb)", desc: Shift left logical (amount mod 32)}
+  - {name: srl,   class: alu, format: R, enc: {op: 0x01, func: 0x006}, syntax: "{rd}, {ra}, {rb}", sem: "rd = srl(ra, rb)", desc: Shift right logical (amount mod 32)}
+  - {name: sra,   class: alu, format: R, enc: {op: 0x01, func: 0x007}, syntax: "{rd}, {ra}, {rb}", sem: "rd = sra(ra, rb)", desc: Shift right arithmetic (amount mod 32)}
+  - {name: slt,   class: alu, format: R, enc: {op: 0x01, func: 0x008}, syntax: "{rd}, {ra}, {rb}", sem: "rd = lt_s(ra, rb)", desc: Set if less than (signed)}
+  - {name: sltu,  class: alu, format: R, enc: {op: 0x01, func: 0x009}, syntax: "{rd}, {ra}, {rb}", sem: "rd = lt_u(ra, rb)", desc: Set if less than (unsigned)}
+  - {name: mul,   class: mul, format: R, enc: {op: 0x01, func: 0x010}, syntax: "{rd}, {ra}, {rb}", sem: "rd = ra * rb", desc: "Multiply, low 32 bits"}
+  - {name: mulh,  class: mul, format: R, enc: {op: 0x01, func: 0x011}, syntax: "{rd}, {ra}, {rb}", sem: "rd = mulh_s(ra, rb)", desc: "Multiply signed, high 32 bits"}
+  - {name: mulhu, class: mul, format: R, enc: {op: 0x01, func: 0x012}, syntax: "{rd}, {ra}, {rb}", sem: "rd = mulh_u(ra, rb)", desc: "Multiply unsigned, high 32 bits"}
+  - {name: div,   class: div, format: R, enc: {op: 0x01, func: 0x014}, syntax: "{rd}, {ra}, {rb}", sem: "rd = div_s(ra, rb)", desc: "Divide signed (x/0 = -1, INT_MIN/-1 = INT_MIN)"}
+  - {name: divu,  class: div, format: R, enc: {op: 0x01, func: 0x015}, syntax: "{rd}, {ra}, {rb}", sem: "rd = div_u(ra, rb)", desc: "Divide unsigned (x/0 = 0xFFFFFFFF)"}
+  - {name: rem,   class: div, format: R, enc: {op: 0x01, func: 0x016}, syntax: "{rd}, {ra}, {rb}", sem: "rd = rem_s(ra, rb)", desc: "Remainder signed (x%0 = x, INT_MIN%-1 = 0)"}
+  - {name: remu,  class: div, format: R, enc: {op: 0x01, func: 0x017}, syntax: "{rd}, {ra}, {rb}", sem: "rd = rem_u(ra, rb)", desc: "Remainder unsigned (x%0 = x)"}
 
   # ---- system: op 0x03 ----
-  - {name: ecall,  class: system, format: R, enc: {op: 0x03, rd: 0, ra: 0, rb: 0, func: 0x000}, syntax: "", sem: "ecall();", desc: Environment call (service number in a7)}
-  - {name: ebreak, class: system, format: R, enc: {op: 0x03, rd: 0, ra: 0, rb: 0, func: 0x001}, syntax: "", sem: "ebreak();", desc: Breakpoint (stops the simulator)}
+  - {name: ecall,  class: system, format: R, enc: {op: 0x03, rd: 0, ra: 0, rb: 0, func: 0x000}, syntax: "", sem: "ecall(a7, a0)", desc: Environment call (service number in a7)}
+  - {name: ebreak, class: system, format: R, enc: {op: 0x03, rd: 0, ra: 0, rb: 0, func: 0x001}, syntax: "", sem: "ebreak()", desc: Breakpoint (stops the simulator)}
 
   # ---- register-immediate ALU ----
-  - {name: addi,  class: alu, format: I, enc: {op: 0x08}, imm: simm16, syntax: "{rd}, {ra}, {imm}", sem: "W(rd, R(ra) + u32(imm));", desc: Add sign-extended immediate}
-  - {name: slti,  class: alu, format: I, enc: {op: 0x09}, imm: simm16, syntax: "{rd}, {ra}, {imm}", sem: "W(rd, s32(R(ra)) < imm ? 1u : 0u);", desc: Set if less than immediate (signed)}
-  - {name: sltiu, class: alu, format: I, enc: {op: 0x0A}, imm: simm16, syntax: "{rd}, {ra}, {imm}", sem: "W(rd, R(ra) < u32(imm) ? 1u : 0u);", desc: Set if less than sign-extended immediate (unsigned compare)}
-  - {name: andi,  class: alu, format: I, enc: {op: 0x0B}, imm: uimm16, syntax: "{rd}, {ra}, {imm}", sem: "W(rd, R(ra) & u32(imm));", desc: AND zero-extended immediate}
-  - {name: ori,   class: alu, format: I, enc: {op: 0x0C}, imm: uimm16, syntax: "{rd}, {ra}, {imm}", sem: "W(rd, R(ra) | u32(imm));", desc: OR zero-extended immediate}
-  - {name: xori,  class: alu, format: I, enc: {op: 0x0D}, imm: uimm16, syntax: "{rd}, {ra}, {imm}", sem: "W(rd, R(ra) ^ u32(imm));", desc: XOR zero-extended immediate}
-  - {name: slli,  class: alu, format: I, enc: {op: 0x0E}, imm: uimm5,  syntax: "{rd}, {ra}, {imm}", sem: "W(rd, R(ra) << imm);", desc: Shift left logical by immediate}
-  - {name: srli,  class: alu, format: I, enc: {op: 0x0F}, imm: uimm5,  syntax: "{rd}, {ra}, {imm}", sem: "W(rd, R(ra) >> imm);", desc: Shift right logical by immediate}
-  - {name: srai,  class: alu, format: I, enc: {op: 0x10}, imm: uimm5,  syntax: "{rd}, {ra}, {imm}", sem: "W(rd, u32(s32(R(ra)) >> imm));", desc: Shift right arithmetic by immediate}
-  - {name: lui,   class: alu, format: I, enc: {op: 0x11, ra: 0}, imm: uimm16, syntax: "{rd}, {imm}", sem: "W(rd, u32(imm) << 16);", desc: Load upper immediate (rd = imm << 16)}
+  - {name: addi,  class: alu, format: I, enc: {op: 0x08}, imm: simm16, syntax: "{rd}, {ra}, {imm}", sem: "rd = ra + imm", desc: Add sign-extended immediate}
+  - {name: slti,  class: alu, format: I, enc: {op: 0x09}, imm: simm16, syntax: "{rd}, {ra}, {imm}", sem: "rd = lt_s(ra, imm)", desc: Set if less than immediate (signed)}
+  - {name: sltiu, class: alu, format: I, enc: {op: 0x0A}, imm: simm16, syntax: "{rd}, {ra}, {imm}", sem: "rd = lt_u(ra, imm)", desc: Set if less than sign-extended immediate (unsigned compare)}
+  - {name: andi,  class: alu, format: I, enc: {op: 0x0B}, imm: uimm16, syntax: "{rd}, {ra}, {imm}", sem: "rd = ra & imm", desc: AND zero-extended immediate}
+  - {name: ori,   class: alu, format: I, enc: {op: 0x0C}, imm: uimm16, syntax: "{rd}, {ra}, {imm}", sem: "rd = ra | imm", desc: OR zero-extended immediate}
+  - {name: xori,  class: alu, format: I, enc: {op: 0x0D}, imm: uimm16, syntax: "{rd}, {ra}, {imm}", sem: "rd = ra ^ imm", desc: XOR zero-extended immediate}
+  - {name: slli,  class: alu, format: I, enc: {op: 0x0E}, imm: uimm5,  syntax: "{rd}, {ra}, {imm}", sem: "rd = sll(ra, imm)", desc: Shift left logical by immediate}
+  - {name: srli,  class: alu, format: I, enc: {op: 0x0F}, imm: uimm5,  syntax: "{rd}, {ra}, {imm}", sem: "rd = srl(ra, imm)", desc: Shift right logical by immediate}
+  - {name: srai,  class: alu, format: I, enc: {op: 0x10}, imm: uimm5,  syntax: "{rd}, {ra}, {imm}", sem: "rd = sra(ra, imm)", desc: Shift right arithmetic by immediate}
+  - {name: lui,   class: alu, format: I, enc: {op: 0x11, ra: 0}, imm: uimm16, syntax: "{rd}, {imm}", sem: "rd = sll(imm, 16)", desc: Load upper immediate (rd = imm << 16)}
 
   # ---- loads (I format: rd <- mem[ra + simm16]) ----
-  - {name: lb,  class: load, format: I, enc: {op: 0x18}, imm: simm16, syntax: "{rd}, {imm}({ra})", sem: "W(rd, u32(s32(int8_t(load8(R(ra) + u32(imm))))));", desc: "Load byte, sign-extend"}
-  - {name: lh,  class: load, format: I, enc: {op: 0x19}, imm: simm16, syntax: "{rd}, {imm}({ra})", sem: "W(rd, u32(s32(int16_t(load16(R(ra) + u32(imm))))));", desc: "Load halfword, sign-extend"}
-  - {name: lw,  class: load, format: I, enc: {op: 0x1A}, imm: simm16, syntax: "{rd}, {imm}({ra})", sem: "W(rd, load32(R(ra) + u32(imm)));", desc: Load word}
-  - {name: lbu, class: load, format: I, enc: {op: 0x1C}, imm: simm16, syntax: "{rd}, {imm}({ra})", sem: "W(rd, u32(load8(R(ra) + u32(imm))));", desc: "Load byte, zero-extend"}
-  - {name: lhu, class: load, format: I, enc: {op: 0x1D}, imm: simm16, syntax: "{rd}, {imm}({ra})", sem: "W(rd, u32(load16(R(ra) + u32(imm))));", desc: "Load halfword, zero-extend"}
+  - {name: lb,  class: load, format: I, enc: {op: 0x18}, imm: simm16, syntax: "{rd}, {imm}({ra})", sem: "rd = load8_s(ra + imm)", desc: "Load byte, sign-extend"}
+  - {name: lh,  class: load, format: I, enc: {op: 0x19}, imm: simm16, syntax: "{rd}, {imm}({ra})", sem: "rd = load16_s(ra + imm)", desc: "Load halfword, sign-extend"}
+  - {name: lw,  class: load, format: I, enc: {op: 0x1A}, imm: simm16, syntax: "{rd}, {imm}({ra})", sem: "rd = load32(ra + imm)", desc: Load word}
+  - {name: lbu, class: load, format: I, enc: {op: 0x1C}, imm: simm16, syntax: "{rd}, {imm}({ra})", sem: "rd = load8_u(ra + imm)", desc: "Load byte, zero-extend"}
+  - {name: lhu, class: load, format: I, enc: {op: 0x1D}, imm: simm16, syntax: "{rd}, {imm}({ra})", sem: "rd = load16_u(ra + imm)", desc: "Load halfword, zero-extend"}
 
   # ---- stores (S format: mem[ra + simm16] <- rb) ----
-  - {name: sb, class: store, format: S, enc: {op: 0x20}, imm: simm16, syntax: "{rb}, {imm}({ra})", sem: "store8(R(ra) + u32(imm), uint8_t(R(rb)));", desc: Store byte}
-  - {name: sh, class: store, format: S, enc: {op: 0x21}, imm: simm16, syntax: "{rb}, {imm}({ra})", sem: "store16(R(ra) + u32(imm), uint16_t(R(rb)));", desc: Store halfword}
-  - {name: sw, class: store, format: S, enc: {op: 0x22}, imm: simm16, syntax: "{rb}, {imm}({ra})", sem: "store32(R(ra) + u32(imm), R(rb));", desc: Store word}
+  - {name: sb, class: store, format: S, enc: {op: 0x20}, imm: simm16, syntax: "{rb}, {imm}({ra})", sem: "store8(ra + imm, rb)", desc: Store byte}
+  - {name: sh, class: store, format: S, enc: {op: 0x21}, imm: simm16, syntax: "{rb}, {imm}({ra})", sem: "store16(ra + imm, rb)", desc: Store halfword}
+  - {name: sw, class: store, format: S, enc: {op: 0x22}, imm: simm16, syntax: "{rb}, {imm}({ra})", sem: "store32(ra + imm, rb)", desc: Store word}
 
   # ---- conditional branches (B format, target = pc + simm16*4) ----
-  - {name: beq,  class: branch, format: B, enc: {op: 0x28}, imm: pcrel16, syntax: "{ra}, {rb}, {imm}", sem: "if (R(ra) == R(rb)) npc = pc + u32(imm);", desc: Branch if equal}
-  - {name: bne,  class: branch, format: B, enc: {op: 0x29}, imm: pcrel16, syntax: "{ra}, {rb}, {imm}", sem: "if (R(ra) != R(rb)) npc = pc + u32(imm);", desc: Branch if not equal}
-  - {name: blt,  class: branch, format: B, enc: {op: 0x2A}, imm: pcrel16, syntax: "{ra}, {rb}, {imm}", sem: "if (s32(R(ra)) < s32(R(rb))) npc = pc + u32(imm);", desc: Branch if less than (signed)}
-  - {name: bge,  class: branch, format: B, enc: {op: 0x2B}, imm: pcrel16, syntax: "{ra}, {rb}, {imm}", sem: "if (s32(R(ra)) >= s32(R(rb))) npc = pc + u32(imm);", desc: Branch if greater or equal (signed)}
-  - {name: bltu, class: branch, format: B, enc: {op: 0x2C}, imm: pcrel16, syntax: "{ra}, {rb}, {imm}", sem: "if (R(ra) < R(rb)) npc = pc + u32(imm);", desc: Branch if less than (unsigned)}
-  - {name: bgeu, class: branch, format: B, enc: {op: 0x2D}, imm: pcrel16, syntax: "{ra}, {rb}, {imm}", sem: "if (R(ra) >= R(rb)) npc = pc + u32(imm);", desc: Branch if greater or equal (unsigned)}
+  - {name: beq,  class: branch, format: B, enc: {op: 0x28}, imm: pcrel16, syntax: "{ra}, {rb}, {imm}", sem: "if eq(ra, rb): pc = pc + imm", desc: Branch if equal}
+  - {name: bne,  class: branch, format: B, enc: {op: 0x29}, imm: pcrel16, syntax: "{ra}, {rb}, {imm}", sem: "if ne(ra, rb): pc = pc + imm", desc: Branch if not equal}
+  - {name: blt,  class: branch, format: B, enc: {op: 0x2A}, imm: pcrel16, syntax: "{ra}, {rb}, {imm}", sem: "if lt_s(ra, rb): pc = pc + imm", desc: Branch if less than (signed)}
+  - {name: bge,  class: branch, format: B, enc: {op: 0x2B}, imm: pcrel16, syntax: "{ra}, {rb}, {imm}", sem: "if ge_s(ra, rb): pc = pc + imm", desc: Branch if greater or equal (signed)}
+  - {name: bltu, class: branch, format: B, enc: {op: 0x2C}, imm: pcrel16, syntax: "{ra}, {rb}, {imm}", sem: "if lt_u(ra, rb): pc = pc + imm", desc: Branch if less than (unsigned)}
+  - {name: bgeu, class: branch, format: B, enc: {op: 0x2D}, imm: pcrel16, syntax: "{ra}, {rb}, {imm}", sem: "if ge_u(ra, rb): pc = pc + imm", desc: Branch if greater or equal (unsigned)}
 
   # ---- jumps ----
-  - {name: jal,  class: jump, format: J, enc: {op: 0x30}, imm: pcrel26, syntax: "{imm}", sem: "W(reg::lr, pc + 4); npc = pc + u32(imm);", desc: Jump and link (lr = pc + 4)}
-  - {name: j,    class: jump, format: J, enc: {op: 0x31}, imm: pcrel26, syntax: "{imm}", sem: "npc = pc + u32(imm);", desc: Jump}
-  - {name: jalr, class: jump, format: I, enc: {op: 0x32}, imm: simm16, syntax: "{rd}, {imm}({ra})", sem: "{ u32 t = R(ra) + u32(imm); W(rd, pc + 4); npc = t; }", desc: Jump to ra + imm and link into rd (misaligned target traps at fetch)}
+  - {name: jal,  class: jump, format: J, enc: {op: 0x30}, imm: pcrel26, syntax: "{imm}", sem: "lr = pc + 4; pc = pc + imm", desc: Jump and link (lr = pc + 4)}
+  - {name: j,    class: jump, format: J, enc: {op: 0x31}, imm: pcrel26, syntax: "{imm}", sem: "pc = pc + imm", desc: Jump}
+  - {name: jalr, class: jump, format: I, enc: {op: 0x32}, imm: simm16, syntax: "{rd}, {imm}({ra})", sem: "rd = pc + 4; pc = ra + imm", desc: Jump to ra + imm and link into rd (misaligned target traps at fetch)}
 
 # Pseudo-instructions expand textually into real instructions.
 # Placeholders named rd/ra/rb match registers; anything else matches an

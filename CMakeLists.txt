@@ -29,6 +29,7 @@ add_custom_command(
   COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/kpu_gen.py
           --spec ${KPU_SPEC} --out-dir ${KPU_GEN_DIR}
   DEPENDS ${KPU_SPEC} ${CMAKE_SOURCE_DIR}/tools/kpu_gen.py ${CMAKE_SOURCE_DIR}/tools/kpuisa.py
+          ${CMAKE_SOURCE_DIR}/tools/kpusem.py
   COMMENT "Generating ISA sources from spec/kpu32.yaml"
   VERBATIM)
 

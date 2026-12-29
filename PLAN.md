@@ -45,11 +45,11 @@ more**. One example use is a privacy alert when a second person faces a screen.
 | 5 | RTL | SystemVerilog core verified against the simulator (lock-step trace compare) with Verilator; runs the camera application on a low-cost FPGA | open-ended |
 | - | Optional | MLIR path that lowers a tiny model to the matrix instructions | - |
 
-## Weekly performance report
+## Performance reports
 
-At least once a week, `tools/kpu_report.py` runs the benchmarks and compares the
-result with the previous report. These reports are committed, under
-`reports/general-performance/`. Other comparisons are made when wanted, for example
+`tools/kpu_report.py` runs the benchmarks and compares the result with the previous
+report. These reports are committed, under `reports/general-performance/`. The first
+one is the starting point; weekly reports begin later. Other comparisons are made when wanted, for example
 before and after a large change, and are not committed.
 
 ## Phase 1 breakdown
@@ -75,7 +75,7 @@ before and after a large change, and are not committed.
 generated docs, assembler and simulator all come from one spec edit. One demo:
 add a new instruction to the YAML and it appears in the assembler,
 disassembler, simulator and docs without hand-written changes besides its
-semantics line.
+formula.
 
 ## Non-goals (for now)
 
@@ -107,7 +107,6 @@ A green test run is evidence, not the goal.
 
 | Choice | Why it is not final | Replace by |
 |---|---|---|
-| Instruction semantics are C++ text | Only the simulator can use them; LLVM patterns cannot be generated from text | Before the LLVM backend |
 | One register file, operands named `rd`/`ra`/`rb` | Vector registers need more | Before the AI extension |
 | `ecall` services for output and exit | Real hardware needs memory-mapped devices | Before the FPGA phase |
 | Flat binary, one source file, no sections | Compiled programs need ELF and a linker | LLVM backend |

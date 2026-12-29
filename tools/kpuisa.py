@@ -12,6 +12,8 @@ from pathlib import Path
 
 import yaml
 
+import kpusem
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_SPEC = REPO_ROOT / "spec" / "kpu32.yaml"
 
@@ -83,7 +85,7 @@ class Instruction:
     format: Format
     enc: dict[str, int]
     syntax: str
-    sem: str
+    sem: kpusem.Formula
     desc: str
     imm: ImmKind | None = None
     mask: int = 0
@@ -172,6 +174,22 @@ def _check_keys(where: str, d: dict, allowed: set[str], required: set[str]) -> N
         raise SpecError(f"{where}: missing keys {sorted(missing)}")
 
 
+def _check_formula(where: str, sem: kpusem.Formula, cls: str, operands: list[str], imm: ImmKind | None) -> None:
+    """The formula must fit the rest of the instruction's definition."""
+    unused = set(operands) - sem.reads - sem.writes
+    if unused:
+        raise SpecError(f"{where}: the formula does not use {sorted(unused)}")
+    target = kpusem.Op("+", (kpusem.Name("pc"), kpusem.Name("imm")))
+    if imm is not None and imm.pcrel != (target in sem.exprs()):
+        raise SpecError(f"{where}: `pc + imm` goes with a PC-relative immediate, and only with one")
+    kinds = sem.kinds()
+    jumps = "pc" in sem.writes
+    for name, does in (("load", "load" in kinds), ("store", "store" in kinds), ("system", "system" in kinds),
+                       ("branch", jumps and sem.condition is not None), ("jump", jumps and sem.condition is None)):
+        if does != (cls == name):
+            raise SpecError(f"{where}: class {cls!r} does not match what the formula does ({sem.text!r})")
+
+
 def load(path: str | Path = DEFAULT_SPEC) -> Spec:
     with open(path, encoding="utf-8") as fh:
         raw = yaml.safe_load(fh)
@@ -252,6 +270,7 @@ def load(path: str | Path = DEFAULT_SPEC) -> Spec:
     classes = dict(raw["instruction_classes"])
 
     # ---- instructions ----
+    abi_names = set(reg_names.values()) - set(REG_FIELDS)
     instructions: list[Instruction] = []
     by_name: dict[str, Instruction] = {}
     for idef in raw["instructions"]:
@@ -321,7 +340,13 @@ def load(path: str | Path = DEFAULT_SPEC) -> Spec:
         if op_val in reserved:
             raise SpecError(f"{where}: uses reserved major opcode 0x{op_val:02x}")
 
-        insn = Instruction(name, idef["class"], fmt, dict(idef["enc"]), idef["syntax"], idef["sem"],
+        try:
+            sem = kpusem.parse(idef["sem"], operands, abi_names)
+        except kpusem.FormulaError as e:
+            raise SpecError(f"{where}: {e}") from None
+        _check_formula(where, sem, idef["class"], operands, imm)
+
+        insn = Instruction(name, idef["class"], fmt, dict(idef["enc"]), idef["syntax"], sem,
                            str(idef["desc"]), imm, mask, match, operands)
         instructions.append(insn)
         by_name[name] = insn

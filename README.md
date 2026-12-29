@@ -7,8 +7,9 @@ AI-oriented vector/matrix extension, and finally RTL on an FPGA. See
 
 **The core idea: one machine-readable ISA spec generates everything else.**
 [`spec/kpu32.yaml`](spec/kpu32.yaml) describes the instruction formats,
-encodings, operand types, assembly syntax, pseudo-instructions and a one-line
-semantics snippet per instruction. From that file:
+encodings, operand types, assembly syntax, pseudo-instructions and, for each
+instruction, a short formula for what it does, such as `rd = sra(ra, rb)`. From that
+file:
 
 | Generated or driven by the spec | Where |
 |---|---|
@@ -85,7 +86,7 @@ spec/       ISA spec and statistics definitions (the single sources of truth)
 tools/      generators, assembler, disassembler, statistics tools (Python)
 sim/        kpu-run, the simulator (C++20)
 bench/      benchmark programs that check their own results
-reports/    weekly performance reports
+reports/    performance reports
 tests/      assembly test programs and generated round-trip tests
 docs/notes/ short design notes, one per significant change
 ```
