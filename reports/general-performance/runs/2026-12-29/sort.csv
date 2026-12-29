@@ -1,0 +1,2 @@
+test,date,commit,model,isa,exit_status,instructions,host_seconds,class.alu,class.mul,class.div,class.load,class.store,class.branch,class.jump,class.system
+sort,2026-12-29,g261715b,functional,KPU32 0.1.0,0,2613241,0.0600522,817267,49152,0,510791,240830,673459,321739,3
